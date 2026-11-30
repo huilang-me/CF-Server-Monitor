@@ -642,6 +642,7 @@ import { applyMikusThemeOptions } from '../../utils/themeOptions.js'
 import { FRONTEND_WS_TIMEOUT_MINUTES_MAX, HISTORY, STORAGE } from '../../utils/constants.js'
 import { usePasswordVisibility } from '../../composables/usePasswordVisibility'
 import { useTurnstile } from './composables/useTurnstile'
+import { useAdminEditDeepLink } from './composables/useAdminEditDeepLink'
 import { detectBillingCycle, detectCurrencySymbol, normalizeBillingCycle, normalizeCurrency, normalizePrice, renewExpireDateIfNeeded } from '../../utils/server.js'
 
 const trans = useTranslation()
@@ -2098,6 +2099,8 @@ const openEditModal = (server) => {
   currentServerName.value = server.name || ''
   showEditModal.value = true
 }
+
+useAdminEditDeepLink({ route, router, isLoggedIn, servers, activeTab, openEditModal })
 
 const closeEditModal = () => {
   cancelAutoUpdateWarning()
