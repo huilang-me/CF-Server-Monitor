@@ -188,6 +188,19 @@ Default credentials:
 
 Change the admin username and password after login. The admin password can be separated from `API_SECRET`; Agent reporting still uses the Cloudflare `API_SECRET` environment variable.
 
+### Edit a Specific Server Directly
+
+The admin panel can open a server's edit modal directly from a URL parameter, which is useful for jumping in from third-party apps, theme entry points, or bookmarks:
+
+```text
+https://your-worker-domain/admin?edit=<serverId>
+```
+
+- `serverId` is the server ID (UUID). You can find it in the address bar of the server detail page `/#/server/<id>`, or as `data-server-id` on a row in the admin server list.
+- In multi-site mode, append `apiIndex` to select a site, e.g. `https://your-worker-domain/admin?edit=<serverId>&apiIndex=1`.
+- The normalized canonical form is `/admin#/admin?edit=<serverId>`; do not use `/admin#edit=<serverId>` — the ID is dropped during admin entry URL normalization.
+- If you are not logged in, the login flow runs first; once logged in and the server list is loaded, the matching edit modal opens automatically. The `edit` parameter is then removed from the address bar so a refresh will not reopen it.
+
 ### Add a Server
 
 1. Open `/admin#/admin`.

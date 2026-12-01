@@ -187,6 +187,19 @@ https://你的 Worker 域名/admin#/admin
 
 登录后建议立即修改后台用户名和密码。后台登录密码可以和 `API_SECRET` 分离；服务器 Agent 上报仍使用 Cloudflare 环境变量中的 `API_SECRET`。
 
+### 直接编辑指定服务器
+
+后台支持通过 URL 参数直接打开某台服务器的编辑弹窗，方便从第三方 App、主题入口或收藏夹跳转：
+
+```text
+https://你的 Worker 域名/admin?edit=<serverId>
+```
+
+- `serverId` 为服务器 ID（UUID），可从服务器详情页 `/#/server/<id>` 的地址栏，或后台服务器列表行的 `data-server-id` 获取。
+- 多站点模式下可追加 `apiIndex` 指定站点，例如 `https://你的 Worker 域名/admin?edit=<serverId>&apiIndex=1`。
+- 归一化后的标准形式为 `/admin#/admin?edit=<serverId>`；不要写成 `/admin#edit=<serverId>`，该写法会在后台入口归一化时丢失 ID。
+- 未登录时访问会先进入登录流程，登录且服务器列表加载完成后自动打开对应编辑弹窗；打开后 `edit` 参数会自动从地址栏移除，避免刷新时重复弹出。
+
 ### 添加服务器
 
 1. 进入 `/admin#/admin`。
