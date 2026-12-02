@@ -84,7 +84,7 @@ body.light .pulse-dot.offline {
 body.light .toolbar-input:focus,
 body.light .form-input:focus,
 body.light .form-textarea:focus {
-  box-shadow: 0 0 0 2px rgba(13, 148, 136, 0.1);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--icon-color) 10%, transparent);
 }
 
 /* Highlight Box - 浅色主题的特殊高亮 */

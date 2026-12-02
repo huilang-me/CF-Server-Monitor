@@ -131,6 +131,8 @@ export const applyCustomColors = (options) => {
     const palette = getColorPreset(presetKey)[mode]
     const declarations = CUSTOM_COLOR_KEYS.map(({ key, cssVar }) => `    ${cssVar}: ${palette[key]} !important;`)
     declarations.push(`    --bg-card: rgba(${hexToRgbChannels(palette.bg_card)}, 0.6) !important;`)
+    // 负载 1m/5m/15m 保留绿/中/蓝色阶,中间色由皮肤主色与次色混合而成
+    declarations.push(`    --load-mid-color: color-mix(in srgb, ${palette.accent_primary} 55%, ${palette.accent_secondary}) !important;`)
     return declarations.join('\n')
   }
 

@@ -49,6 +49,8 @@
     --accent-yellow: #ffb870;
     --accent-red: #f85149;
     --accent-cyan: #39d2c0;
+    /* 负载 5 分钟值:默认沿用黄色,配色预设会覆盖为皮肤主/次强调色的过渡色 */
+    --load-mid-color: var(--accent-yellow);
 
     /* Form Colors */
     --input-bg: #0d1117;
@@ -84,6 +86,9 @@ body {
     line-height: 1.5;
     position: relative;
     font-size: 13px;
+    /* Declared on body (not :root) so preset overrides of --accent-green are resolved.
+       Icons (via currentColor) and key accents inherit it and follow the active skin. */
+    --icon-color: var(--accent-green);
 }
 
 /* Scanline Effect */
@@ -270,7 +275,7 @@ body::before {
 
 .lang-select:focus {
     outline: none;
-    border-color: var(--accent-cyan);
+    border-color: var(--icon-color);
     color: var(--text-primary);
 }
 
@@ -290,7 +295,7 @@ body::before {
     top: 50%;
     transform: translateY(-50%);
     pointer-events: none;
-    color: var(--text-secondary);
+    color: var(--icon-color);
 }
 
 .lang-select-chevron {
@@ -299,7 +304,7 @@ body::before {
     top: 50%;
     transform: translateY(-50%);
     pointer-events: none;
-    color: var(--text-secondary);
+    color: var(--icon-color);
 }
 
 .theme-toggle-wrapper {
@@ -331,14 +336,14 @@ body::before {
     background: transparent;
     cursor: pointer;
     border-radius: 3px;
-    color: var(--text-secondary);
+    color: var(--icon-color);
     font-family: var(--terminal-font);
     transition: all 0.2s;
 }
 
 .theme-btn:hover {
     background: var(--bg-hover);
-    color: var(--text-primary);
+    color: var(--icon-color);
 }
 
 .theme-btn.active {
@@ -366,7 +371,7 @@ body::before {
     padding: 6px 12px;
     background: var(--bg-card);
     border: 1px solid var(--border-color);
-    color: var(--accent-cyan);
+    color: var(--icon-color);
     text-decoration: none;
     border-radius: 4px;
     font-weight: 600;
@@ -383,7 +388,7 @@ body::before {
 
 .theme-config-btn {
     padding: 6px 10px;
-    color: var(--accent-cyan);
+    color: var(--icon-color);
 }
 
 /* --------------------------------------------------------------------------
@@ -411,7 +416,7 @@ body::before {
 .user-menu-btn:hover {
     background: var(--bg-hover);
     border-color: var(--border-active);
-    color: var(--accent-cyan);
+    color: var(--icon-color);
 }
 
 .user-menu-dropdown {
@@ -452,7 +457,7 @@ body::before {
 
 .user-menu-item:hover {
     background: var(--bg-hover);
-    color: var(--accent-cyan);
+    color: var(--icon-color);
 }
 
 .user-menu-item-logout {
@@ -507,7 +512,7 @@ body::before {
     font-size: 16px;
     font-weight: 700;
     color: var(--accent-green);
-    text-shadow: 0 0 10px rgba(0, 212, 170, 0.3);
+    text-shadow: 0 0 10px color-mix(in srgb, var(--icon-color) 30%, transparent);
 }
 
 /* --------------------------------------------------------------------------
@@ -552,7 +557,7 @@ body::before {
 }
 
 .btn-primary:hover {
-    background: #00bf99;
+    background: color-mix(in srgb, var(--accent-green) 88%, black);
 }
 
 .btn-icon {
@@ -589,7 +594,7 @@ body::before {
     padding: 6px 14px;
     background: var(--bg-card);
     border: 1px solid var(--border-color);
-    color: var(--accent-cyan);
+    color: var(--icon-color);
     text-decoration: none;
     border-radius: 4px;
     font-weight: 600;
@@ -607,7 +612,7 @@ body::before {
     display: inline-flex;
     align-items: center;
     gap: 8px;
-    color: var(--accent-cyan);
+    color: var(--icon-color);
     text-decoration: none;
     font-weight: 500;
     font-size: 13px;
@@ -623,7 +628,7 @@ body::before {
 .back-btn:hover {
     background: var(--bg-hover);
     border-color: var(--border-active);
-    color: var(--accent-green);
+    color: var(--icon-color);
 }
 
 /* --------------------------------------------------------------------------
@@ -801,7 +806,7 @@ body::before {
 }
 
 .filter-more-btn {
-    color: var(--accent-cyan);
+    color: var(--icon-color);
 }
 
 .filter-more-menu {
@@ -860,7 +865,7 @@ body::before {
 }
 
 .stat-label {
-    color: var(--text-primary);
+    color: var(--icon-color);
     text-transform: uppercase;
     letter-spacing: 1px;
     margin-bottom: 6px;
@@ -869,8 +874,8 @@ body::before {
 .stat-main-value {
     font-size: 20px;
     font-weight: 700;
-    color: var(--accent-cyan);
-    text-shadow: 0 0 8px rgba(57, 210, 192, 0.3);
+    color: var(--icon-color);
+    text-shadow: 0 0 8px color-mix(in srgb, var(--icon-color) 30%, transparent);
 }
 
 .stat-sub-info {
@@ -882,6 +887,7 @@ body::before {
 /* 模板压缩空白后需要显式补回分隔符两侧的空格 */
 .stat-sep {
     margin: 0 1ch;
+    color: var(--icon-color);
 }
 
 .stat-action-item {
@@ -902,7 +908,7 @@ body::before {
 }
 
 .stat-action-item:focus-visible {
-    outline: 2px solid var(--accent-cyan);
+    outline: 2px solid var(--icon-color);
     outline-offset: -2px;
 }
 
@@ -948,13 +954,13 @@ body::before {
 }
 
 .finance-summary-value {
-    color: var(--accent-cyan);
+    color: var(--icon-color);
     font-size: 22px;
     font-weight: 700;
     line-height: 1.2;
     margin-top: 8px;
     overflow-wrap: anywhere;
-    text-shadow: 0 0 8px rgba(57, 210, 192, 0.25);
+    text-shadow: 0 0 8px color-mix(in srgb, var(--icon-color) 25%, transparent);
 }
 
 .finance-summary-symbol {
@@ -1045,7 +1051,7 @@ body::before {
 }
 
 .stat-value.cyan {
-    color: var(--accent-cyan);
+    color: var(--icon-color);
 }
 
 .stat-card .stat-label {
@@ -1068,7 +1074,7 @@ body::before {
 
 .quota-progress-fill {
     height: 100%;
-    background: linear-gradient(90deg, var(--accent-green), var(--accent-cyan));
+    background: linear-gradient(90deg, var(--accent-green), var(--accent-blue));
     border-radius: 999px;
     transition: width 0.18s ease;
 }
@@ -1105,7 +1111,7 @@ body::before {
 
 .quota-section-title {
     font-weight: 600;
-    color: var(--accent-cyan);
+    color: var(--icon-color);
     margin-bottom: 12px;
     font-size: 14px;
 }
@@ -1128,7 +1134,7 @@ body::before {
 }
 
 .server-card:hover {
-    border-color: var(--accent-cyan);
+    border-color: var(--icon-color);
     box-shadow: 0 4px 20px rgba(0, 0, 0, 0.3);
     transform: translateY(-2px);
     z-index: 3;
@@ -1214,7 +1220,7 @@ body::before {
     transform: translateY(-4px);
     transition: opacity 0.16s ease, transform 0.16s ease;
     white-space: nowrap;
-    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.38), 0 0 12px rgba(57, 210, 192, 0.08);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.38), 0 0 12px color-mix(in srgb, var(--icon-color) 8%, transparent);
 }
 
 .card-meta-tooltip::before {
@@ -1259,7 +1265,7 @@ body::before {
 }
 
 .tag-color-0 {
-    background: var(--accent-cyan);
+    background: var(--icon-color);
 }
 
 .tag-color-1 {
@@ -1298,7 +1304,7 @@ body::before {
 }
 
 .badge-v4-v6 {
-    background: var(--accent-cyan);
+    background: var(--icon-color);
     color: var(--color-inherit);
 }
 
@@ -1321,7 +1327,7 @@ body::before {
 }
 
 .server-card.server-card-ring:hover {
-    border-color: rgba(77, 166, 255, 0.8);
+    border-color: color-mix(in srgb, var(--icon-color) 80%, transparent);
 }
 
 
@@ -2058,7 +2064,7 @@ body::before {
     font-size: 16px;
     font-weight: 700;
     color: var(--accent-green);
-    text-shadow: 0 0 10px rgba(0, 212, 170, 0.3);
+    text-shadow: 0 0 10px color-mix(in srgb, var(--icon-color) 30%, transparent);
     display: flex;
     align-items: center;
     gap: 8px;
@@ -2118,8 +2124,8 @@ body::before {
 
 .toolbar-input:focus {
     outline: none;
-    border-color: var(--accent-cyan);
-    box-shadow: 0 0 0 2px rgba(57, 210, 192, 0.1);
+    border-color: var(--icon-color);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--icon-color) 10%, transparent);
 }
 
 .toolbar-select-wrapper {
@@ -2151,8 +2157,8 @@ body::before {
 
 .toolbar-select:focus {
     outline: none;
-    border-color: var(--accent-cyan);
-    box-shadow: 0 0 0 2px rgba(57, 210, 192, 0.1);
+    border-color: var(--icon-color);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--icon-color) 10%, transparent);
 }
 
 .toolbar-custom-input {
@@ -2262,9 +2268,9 @@ body::before {
 }
 
 .alert-info {
-    background: rgba(57, 210, 192, 0.05);
-    border-color: rgba(57, 210, 192, 0.2);
-    color: var(--accent-cyan);
+    background: color-mix(in srgb, var(--icon-color) 5%, transparent);
+    border-color: color-mix(in srgb, var(--icon-color) 20%, transparent);
+    color: var(--icon-color);
 }
 
 .alert .alert-icon {
@@ -2334,7 +2340,7 @@ body::before {
 }
 
 .ping-node-name {
-    color: var(--accent-cyan);
+    color: var(--icon-color);
     font-weight: 600;
 }
 
@@ -2447,7 +2453,7 @@ body::before {
 }
 
 .resource-alert-toggle:focus-visible {
-    outline: 2px solid var(--accent-cyan);
+    outline: 2px solid var(--icon-color);
     outline-offset: 3px;
 }
 
@@ -2622,7 +2628,7 @@ body::before {
 }
 
 .resource-alert-server-option:hover {
-    background: rgba(57, 210, 192, 0.08);
+    background: color-mix(in srgb, var(--icon-color) 8%, transparent);
 }
 
 .resource-alert-server-option input {
@@ -2676,10 +2682,10 @@ body::before {
     justify-content: center;
     width: 17px;
     height: 17px;
-    border: 1px solid color-mix(in srgb, var(--accent-cyan) 62%, var(--border-active));
+    border: 1px solid color-mix(in srgb, var(--icon-color) 62%, var(--border-active));
     border-radius: 50%;
-    background: color-mix(in srgb, var(--bg-primary) 88%, var(--accent-cyan));
-    color: var(--accent-cyan);
+    background: color-mix(in srgb, var(--bg-primary) 88%, var(--icon-color));
+    color: var(--icon-color);
     cursor: help;
     font-family: var(--terminal-font);
     font-size: 11px;
@@ -2692,8 +2698,8 @@ body::before {
 .help-tooltip-trigger:hover,
 .help-tooltip-trigger:focus-visible,
 .help-tooltip.is-open .help-tooltip-trigger {
-    background: var(--accent-cyan);
-    border-color: var(--accent-cyan);
+    background: var(--icon-color);
+    border-color: var(--icon-color);
     color: var(--color-inherit);
     outline: none;
     transform: translateY(-1px);
@@ -2710,11 +2716,11 @@ body::before {
     width: max-content;
     max-width: min(360px, calc(100vw - 40px));
     padding: 10px 12px;
-    border: 1px solid color-mix(in srgb, var(--border-active) 82%, var(--accent-cyan));
+    border: 1px solid color-mix(in srgb, var(--border-active) 82%, var(--icon-color));
     border-radius: 6px;
     background: color-mix(in srgb, var(--bg-primary) 94%, black);
     color: var(--text-primary);
-    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.42), 0 0 18px rgba(57, 210, 192, 0.12);
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.42), 0 0 18px color-mix(in srgb, var(--icon-color) 12%, transparent);
     font-size: 11px;
     font-weight: 500;
     line-height: 1.5;
@@ -2730,7 +2736,7 @@ body::before {
 
 .help-tooltip-link {
     align-self: flex-start;
-    color: var(--accent-cyan);
+    color: var(--icon-color);
     text-decoration: underline;
     text-underline-offset: 2px;
 }
@@ -2745,7 +2751,7 @@ body::before {
     left: var(--tooltip-arrow-left, 50%);
     width: 9px;
     height: 9px;
-    border-color: color-mix(in srgb, var(--border-active) 82%, var(--accent-cyan));
+    border-color: color-mix(in srgb, var(--border-active) 82%, var(--icon-color));
     background: color-mix(in srgb, var(--bg-primary) 94%, black);
     transform: translateX(-50%) rotate(45deg);
 }
@@ -2799,8 +2805,8 @@ body::before {
 .form-select:focus,
 .form-textarea:focus {
     outline: none;
-    border-color: var(--accent-cyan);
-    box-shadow: 0 0 0 2px rgba(57, 210, 192, 0.1);
+    border-color: var(--icon-color);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--icon-color) 10%, transparent);
 }
 
 .form-input.input-invalid,
@@ -2844,7 +2850,7 @@ body::before {
 }
 
 .checkbox-item:hover {
-    color: var(--accent-cyan);
+    color: var(--icon-color);
 }
 
 .checkbox-item input[type="checkbox"] {
@@ -2872,7 +2878,7 @@ body::before {
 .checkbox-item .checkbox-badge {
     padding: 2px 6px;
     border-radius: 3px;
-    background: rgba(0, 212, 170, 0.1);
+    background: color-mix(in srgb, var(--icon-color) 10%, transparent);
     color: var(--accent-green);
     font-weight: 600;
 }
@@ -2942,19 +2948,19 @@ body::before {
 }
 
 .wss-hour-option:hover span {
-    border-color: var(--accent-cyan);
+    border-color: var(--icon-color);
     color: var(--text-primary);
 }
 
 .wss-hour-option input:checked + span {
     border-color: var(--accent-green);
-    background: rgba(0, 212, 170, 0.12);
+    background: color-mix(in srgb, var(--icon-color) 12%, transparent);
     color: var(--accent-green);
     font-weight: 600;
 }
 
 .wss-hour-option input:focus-visible + span {
-    outline: 2px solid var(--accent-cyan);
+    outline: 2px solid var(--icon-color);
     outline-offset: 2px;
 }
 
@@ -3284,7 +3290,7 @@ body.theme-config-open .container {
     display: flex;
     align-items: center;
     gap: 8px;
-    text-shadow: 0 0 10px rgba(0, 212, 170, 0.3);
+    text-shadow: 0 0 10px color-mix(in srgb, var(--icon-color) 30%, transparent);
 }
 
 .host-name .prompt {
@@ -3308,9 +3314,9 @@ body.theme-config-open .container {
 }
 
 .status-badge.online {
-    background: rgba(0, 212, 170, 0.1);
+    background: color-mix(in srgb, var(--icon-color) 10%, transparent);
     color: var(--accent-green);
-    border-color: rgba(0, 212, 170, 0.3);
+    border-color: color-mix(in srgb, var(--icon-color) 30%, transparent);
 }
 
 .status-badge.offline {
@@ -3375,7 +3381,7 @@ body.theme-config-open .container {
 }
 
 .sysinfo-value.highlight {
-    color: var(--accent-cyan);
+    color: var(--icon-color);
 }
 
 .sysinfo-value.expired {
@@ -3432,7 +3438,7 @@ body.theme-config-open .container {
 }
 
 .chart-title-icon {
-    color: var(--accent-cyan);
+    color: var(--icon-color);
     font-size: 14px;
 }
 
@@ -3463,7 +3469,7 @@ body.theme-config-open .container {
     border: 1px solid var(--border-color);
     border-radius: 4px;
     background: rgba(255, 255, 255, 0.03);
-    color: var(--text-muted);
+    color: var(--icon-color);
     cursor: pointer;
     transition: border-color 0.2s, color 0.2s, background 0.2s;
 }
@@ -3471,9 +3477,9 @@ body.theme-config-open .container {
 .chart-expand-btn:hover,
 .chart-expand-btn:focus-visible,
 .chart-expand-btn.active {
-    border-color: var(--accent-cyan);
-    color: var(--accent-cyan);
-    background: rgba(77, 166, 255, 0.08);
+    border-color: var(--icon-color);
+    color: var(--icon-color);
+    background: color-mix(in srgb, var(--icon-color) 8%, transparent);
     outline: none;
 }
 
@@ -3491,7 +3497,7 @@ body.theme-config-open .container {
     font-size: 14px;
     font-weight: 700;
     color: var(--accent-green);
-    text-shadow: 0 0 8px rgba(0, 212, 170, 0.3);
+    text-shadow: 0 0 8px color-mix(in srgb, var(--icon-color) 30%, transparent);
 }
 
 .chart-subtitle {
@@ -3607,7 +3613,7 @@ body.theme-config-open .container {
 
 .cmd-input-wrapper.copied {
     border-color: var(--accent-green);
-    box-shadow: 0 0 0 2px rgba(0, 212, 170, 0.15);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--icon-color) 15%, transparent);
 }
 
 .cmd-input-wrapper.copied .cmd-prompt {
@@ -3643,7 +3649,7 @@ body.theme-config-open .container {
 
 .cmd-output-wrapper.copied {
     border-color: var(--accent-green);
-    box-shadow: 0 0 0 2px rgba(0, 212, 170, 0.15);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--icon-color) 15%, transparent);
 }
 
 .cmd-output-wrapper.copied .cmd-prompt,
@@ -3696,9 +3702,9 @@ body.theme-config-open .container {
 }
 
 .config-badge.is-enabled {
-    background: rgba(0, 212, 170, 0.12);
+    background: color-mix(in srgb, var(--icon-color) 12%, transparent);
     color: var(--accent-green);
-    border: 1px solid rgba(0, 212, 170, 0.2);
+    border: 1px solid color-mix(in srgb, var(--icon-color) 20%, transparent);
 }
 
 .config-badge.is-disabled {
@@ -3720,7 +3726,7 @@ body.theme-config-open .container {
 
 .server-row.dragging {
     opacity: 0.28;
-    background: rgba(77, 166, 255, 0.16) !important;
+    background: color-mix(in srgb, var(--icon-color) 16%, transparent) !important;
 }
 
 .server-row.drag-over {
@@ -3739,7 +3745,7 @@ body.theme-config-open .container {
 }
 
 .drag-handle:hover {
-    color: var(--accent-cyan);
+    color: var(--icon-color);
 }
 
 body.server-row-drag-active,
@@ -3761,7 +3767,7 @@ body.server-row-drag-active * {
     min-width: 100%;
     margin: 0;
     background: var(--bg-card);
-    border: 1px solid var(--accent-cyan);
+    border: 1px solid var(--icon-color);
 }
 
 .server-row-drag-ghost .server-row {
@@ -4009,15 +4015,15 @@ body.server-row-drag-active * {
     border: 1px solid var(--border-color);
     border-radius: 4px;
     text-decoration: none;
-    color: var(--accent-cyan);
+    color: var(--icon-color);
     font-family: 'JetBrains Mono', 'Courier New', monospace;
     font-size: 13px;
     transition: border-color 0.2s, background 0.2s;
 }
 
 .site-item:hover {
-    border-color: var(--accent-cyan);
-    background: rgba(0, 212, 170, 0.05);
+    border-color: var(--icon-color);
+    background: color-mix(in srgb, var(--icon-color) 5%, transparent);
 }
 
 .site-index {
@@ -4125,7 +4131,7 @@ body.server-row-drag-active * {
 }
 
 .login-btn:hover {
-    background: #00bf99;
+    background: color-mix(in srgb, var(--accent-green) 88%, black);
 }
 
 /* --------------------------------------------------------------------------
@@ -4293,7 +4299,7 @@ body.server-row-drag-active * {
 }
 
 .admin-link-color {
-    color: var(--accent-cyan);
+    color: var(--icon-color);
 }
 
 .stat-main-value-sm {
@@ -4350,7 +4356,7 @@ body.server-row-drag-active * {
 }
 
 .load-5m {
-    color: var(--accent-yellow);
+    color: var(--load-mid-color);
 }
 
 .load-15m {
@@ -4460,7 +4466,7 @@ body.server-row-drag-active * {
     width: 40px;
     height: 40px;
     border: 3px solid var(--border-color);
-    border-top-color: var(--accent-cyan);
+    border-top-color: var(--icon-color);
     border-radius: 50%;
     animation: spin 1s linear infinite;
 }
@@ -4509,7 +4515,7 @@ body.server-row-drag-active * {
     width: 16px;
     height: 16px;
     border: 2px solid var(--border-color);
-    border-top-color: var(--accent-cyan);
+    border-top-color: var(--icon-color);
     border-radius: 50%;
     animation: spin 1s linear infinite;
 }
@@ -4518,6 +4524,8 @@ body.server-row-drag-active * {
    42. Mikus Theme Option
    -------------------------------------------------------------------------- */
 body.mikus-theme {
+    /* Mikus 的强调色是粉色,保留其原有观感 */
+    --icon-color: var(--accent-cyan);
     --bg-primary: #1a1822;
     --bg-secondary: rgba(42, 33, 49, 0.78);
     --bg-card: rgba(51, 39, 58, 0.76);
@@ -4556,6 +4564,7 @@ body.mikus-theme {
 }
 
 body.light.mikus-theme {
+    --icon-color: var(--accent-cyan);
     --bg-primary: #f8f6f9;
     --bg-secondary: rgba(255, 255, 255, 0.74);
     --bg-card: rgba(255, 255, 255, 0.82);
@@ -5126,7 +5135,7 @@ body.mikus-theme .mikus-stats-mascot-img {
 }
 
 .cmd-input-wrapper.copyable:hover {
-    border-color: var(--accent-cyan);
+    border-color: var(--icon-color);
 }
 
 .cmd-input-wrapper.copyable .copy-hint {
@@ -5140,7 +5149,7 @@ body.mikus-theme .mikus-stats-mascot-img {
 }
 
 .cmd-input-wrapper.copyable:hover .copy-hint {
-    color: var(--accent-cyan);
+    color: var(--icon-color);
 }
 
 .cmd-input-wrapper.copied .copy-hint {
