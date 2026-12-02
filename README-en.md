@@ -198,8 +198,6 @@ https://your-worker-domain/admin?edit=<serverId>
 
 - `serverId` is the server ID (UUID). You can find it in the address bar of the server detail page `/#/server/<id>`, or as `data-server-id` on a row in the admin server list.
 - In multi-site mode, append `apiIndex` to select a site, e.g. `https://your-worker-domain/admin?edit=<serverId>&apiIndex=1`.
-- The normalized canonical form is `/admin#/admin?edit=<serverId>`; do not use `/admin#edit=<serverId>` — the ID is dropped during admin entry URL normalization.
-- If you are not logged in, the login flow runs first; once logged in and the server list is loaded, the matching edit modal opens automatically. The `edit` parameter is then removed from the address bar so a refresh will not reopen it.
 
 ### Add a Server
 
