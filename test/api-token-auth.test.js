@@ -70,13 +70,13 @@ test('admin password verification gates API token creation/revocation and hashes
   });
   const adminJwt = await generateToken(env, sys);
 
-  // Wrong password rejected
+  // Wrong password rejected with 400 (matching passkey.js so frontend http.js does not wipe admin JWT)
   const badRes = await worker.fetch(new Request('https://monitor.example.com/admin/api', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminJwt}` },
     body: JSON.stringify({ action: 'api_token_create', name: 'Bad', scope: 'full', password: 'wrong' })
   }), env, { waitUntil() {} });
-  assert.equal(badRes.status, 401);
+  assert.equal(badRes.status, 400);
 
   // Correct password mints cfsm_ token
   const createRes = await worker.fetch(new Request('https://monitor.example.com/admin/api', {
@@ -106,6 +106,14 @@ test('admin password verification gates API token creation/revocation and hashes
   assert.equal(listed.tokens.length, 1);
   assert.equal(listed.tokens[0].token_hash, undefined);
   assert.equal(listed.env_key_configured, true);
+
+  // Wrong password on revoke returns 400 (does not wipe admin session) and leaves token active
+  const badDelRes = await worker.fetch(new Request('https://monitor.example.com/admin/api', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminJwt}` },
+    body: JSON.stringify({ action: 'api_token_delete', id: created.record.id, password: 'wrong' })
+  }), env, { waitUntil() {} });
+  assert.equal(badDelRes.status, 400);
 
   // Revoke token requires admin password and invalidates token immediately
   const delRes = await worker.fetch(new Request('https://monitor.example.com/admin/api', {

@@ -26,24 +26,70 @@
       </div>
     </div>
 
+    <p v-if="message" role="status" :class="['api-token-message', messageType === 'error' ? 'is-error' : 'is-success']">
+      {{ message }}
+    </p>
+
     <p v-if="!tokens.length && !loading" class="api-token-hint">{{ trans.apiTokenEmpty }}</p>
     <ul v-else class="api-token-list">
-      <li v-for="item in tokens" :key="item.id" class="api-token-row">
-        <div class="api-token-meta">
-          <div class="api-token-title-line">
-            <strong>{{ item.name }}</strong>
-            <span :class="['api-token-badge', item.scope === 'full' ? 'is-full' : 'is-read']">
-              {{ item.scope === 'full' ? trans.apiTokenScopeFull : trans.apiTokenScopeRead }}
-            </span>
-            <code class="api-token-prefix">{{ item.token_prefix }}</code>
+      <li v-for="item in tokens" :key="item.id" class="api-token-item">
+        <div class="api-token-row">
+          <div class="api-token-meta">
+            <div class="api-token-title-line">
+              <strong>{{ item.name }}</strong>
+              <span :class="['api-token-badge', item.scope === 'full' ? 'is-full' : 'is-read']">
+                {{ item.scope === 'full' ? trans.apiTokenScopeFull : trans.apiTokenScopeRead }}
+              </span>
+              <code class="api-token-prefix">{{ item.token_prefix }}</code>
+            </div>
+            <small>
+              {{ formatTime(item.created_at) }}
+              <template v-if="item.expires_at"> · exp: {{ formatTime(item.expires_at) }}</template>
+              · {{ trans.apiTokenLastUsed }}: {{ item.last_used_at ? `${formatTime(item.last_used_at)}${item.last_used_ip ? ` (${item.last_used_ip})` : ''}` : trans.apiTokenNeverUsed }}
+            </small>
           </div>
-          <small>
-            {{ formatTime(item.created_at) }}
-            <template v-if="item.expires_at"> · exp: {{ formatTime(item.expires_at) }}</template>
-            · {{ trans.apiTokenLastUsed }}: {{ item.last_used_at ? `${formatTime(item.last_used_at)}${item.last_used_ip ? ` (${item.last_used_ip})` : ''}` : trans.apiTokenNeverUsed }}
-          </small>
+          <button
+            type="button"
+            class="btn btn-sm"
+            :disabled="busy"
+            @click="revokingId === item.id ? cancelRevoke() : startRevoke(item)"
+          >
+            {{ revokingId === item.id ? trans.cancel : trans.apiTokenRevoke }}
+          </button>
         </div>
-        <button type="button" class="btn btn-sm" :disabled="busy" @click="revoke(item)">{{ trans.apiTokenRevoke }}</button>
+
+        <div v-if="revokingId === item.id" class="api-token-revoke-box">
+          <div class="api-token-revoke-tip">⚠️ {{ trans.apiTokenRevokeConfirm }}</div>
+          <div class="api-token-revoke-controls">
+            <input
+              ref="revokePasswordInput"
+              v-model="revokePassword"
+              class="form-input api-token-revoke-input"
+              type="password"
+              autocomplete="current-password"
+              :disabled="busy"
+              :placeholder="trans.apiTokenPassword"
+              @keyup.enter="confirmRevoke(item)"
+              @keyup.esc="cancelRevoke"
+            >
+            <button
+              type="button"
+              class="btn btn-sm btn-danger"
+              :disabled="busy || !revokePassword"
+              @click="confirmRevoke(item)"
+            >
+              {{ busy ? '⏳' : trans.apiTokenRevoke }}
+            </button>
+            <button
+              type="button"
+              class="btn btn-sm"
+              :disabled="busy"
+              @click="cancelRevoke"
+            >
+              {{ trans.cancel }}
+            </button>
+          </div>
+        </div>
       </li>
     </ul>
 
@@ -78,7 +124,6 @@
     <button type="button" class="btn btn-primary" :disabled="busy || !name || !password" @click="create">
       {{ busy ? '⏳' : '+' }} {{ trans.apiTokenCreate }}
     </button>
-    <p v-if="message" role="status" class="api-token-message">{{ message }}</p>
 
     <details class="api-audit-details" @toggle="onAuditToggle">
       <summary class="api-audit-summary">
@@ -102,7 +147,7 @@
 </template>
 
 <script setup>
-import { computed, onScopeDispose, ref, watch } from 'vue'
+import { computed, nextTick, onScopeDispose, ref, watch } from 'vue'
 import { http } from '../../../utils/http.js'
 import { getApiBases } from '../../../utils/config.js'
 import { copyTextToClipboard } from '../../../utils/clipboard.js'
@@ -122,8 +167,12 @@ const password = ref('')
 const newlyCreatedToken = ref('')
 const copiedKind = ref('')
 const message = ref('')
+const messageType = ref('success')
 const loading = ref(false)
 const busy = ref(false)
+const revokingId = ref('')
+const revokePassword = ref('')
+const revokePasswordInput = ref(null)
 
 const auditOpen = ref(false)
 const auditLogs = ref([])
@@ -148,6 +197,9 @@ const resetState = () => {
   password.value = ''
   newlyCreatedToken.value = ''
   message.value = ''
+  messageType.value = 'success'
+  revokingId.value = ''
+  revokePassword.value = ''
   auditLogs.value = []
 }
 
@@ -249,6 +301,14 @@ const copySnippet = async (kind) => {
   }
 }
 
+const resolveErrorMessage = (res) => {
+  const key = res?.error || res?.message || ''
+  if (key === 'invalidCredentials' || key === 'Unauthorized') {
+    return props.trans.passkeyPasswordInvalid || props.trans.invalidCredentials || key
+  }
+  return props.trans[key] || key || 'Failed'
+}
+
 const create = async () => {
   if (busy.value || !name.value || !password.value) return
   busy.value = true
@@ -265,11 +325,13 @@ const create = async () => {
     if (ver !== contextVersion) return
     password.value = ''
     if (res.error || !res.data?.token) {
-      message.value = props.trans[res.error] || res.error || 'Failed'
+      messageType.value = 'error'
+      message.value = resolveErrorMessage(res)
       return
     }
     newlyCreatedToken.value = res.data.token
     name.value = ''
+    messageType.value = 'success'
     message.value = props.trans.apiTokenCreated
     await loadTokens()
     if (auditOpen.value) await loadAuditLogs()
@@ -281,13 +343,30 @@ const create = async () => {
   }
 }
 
-const revoke = async (item) => {
+const startRevoke = async (item) => {
   if (busy.value) return
-  if (!password.value) {
+  message.value = ''
+  revokingId.value = item.id
+  revokePassword.value = password.value || ''
+  await nextTick()
+  const el = Array.isArray(revokePasswordInput.value) ? revokePasswordInput.value[0] : revokePasswordInput.value
+  if (el && typeof el.focus === 'function') {
+    el.focus()
+  }
+}
+
+const cancelRevoke = () => {
+  revokingId.value = ''
+  revokePassword.value = ''
+}
+
+const confirmRevoke = async (item) => {
+  if (busy.value) return
+  if (!revokePassword.value) {
+    messageType.value = 'error'
     message.value = props.trans.passkeyPasswordRequired
     return
   }
-  if (!window.confirm(props.trans.apiTokenRevokeConfirm)) return
   busy.value = true
   message.value = ''
   const ver = contextVersion
@@ -295,20 +374,24 @@ const revoke = async (item) => {
     const res = await request({
       action: 'api_token_delete',
       id: item.id,
-      password: password.value
+      password: revokePassword.value
     })
     if (ver !== contextVersion) return
+    revokePassword.value = ''
     password.value = ''
     if (res.error) {
-      message.value = props.trans[res.error] || res.error || 'Failed'
+      messageType.value = 'error'
+      message.value = resolveErrorMessage(res)
       return
     }
+    revokingId.value = ''
+    messageType.value = 'success'
     message.value = props.trans.apiTokenDeleted
     await loadTokens()
     if (auditOpen.value) await loadAuditLogs()
   } finally {
     if (ver === contextVersion) {
-      password.value = ''
+      revokePassword.value = ''
       busy.value = false
     }
   }
@@ -324,14 +407,21 @@ const revoke = async (item) => {
 .api-token-created-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
 .api-token-code { word-break: break-all; font-size: 0.88em; user-select: all; }
 .api-token-list { list-style: none; padding: 0; margin: 0 0 14px; }
-.api-token-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--border-color, #444); }
+.api-token-item { border-bottom: 1px solid var(--border-color, #444); padding: 8px 0; }
+.api-token-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.api-token-revoke-box { margin-top: 8px; padding: 10px 12px; border-radius: 6px; border: 1px solid rgba(239, 68, 68, 0.4); background: rgba(239, 68, 68, 0.08); }
+.api-token-revoke-tip { font-size: 0.84em; margin-bottom: 8px; color: #f87171; }
+.api-token-revoke-controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.api-token-revoke-input { flex: 1; min-width: 180px; }
 .api-token-title-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .api-token-meta small { display: block; opacity: 0.72; margin-top: 3px; }
 .api-token-badge { font-size: 0.72em; padding: 1px 6px; border-radius: 4px; font-weight: 600; }
 .api-token-badge.is-full { background: rgba(16, 185, 129, 0.18); color: #10b981; }
 .api-token-badge.is-read { background: rgba(59, 130, 246, 0.18); color: #60a5fa; }
 .api-token-prefix { font-size: 0.8em; opacity: 0.75; }
-.api-token-message { margin: 10px 0 0; font-size: 0.9em; }
+.api-token-message { margin: 0 0 12px; padding: 8px 12px; border-radius: 6px; font-size: 0.88em; }
+.api-token-message.is-success { background: rgba(16, 185, 129, 0.12); border: 1px solid rgba(16, 185, 129, 0.35); color: #10b981; }
+.api-token-message.is-error { background: rgba(239, 68, 68, 0.12); border: 1px solid rgba(239, 68, 68, 0.35); color: #f87171; }
 .api-audit-details { margin-top: 16px; padding-top: 10px; border-top: 1px dashed var(--border-color, #444); }
 .api-audit-summary { cursor: pointer; display: flex; align-items: center; justify-content: space-between; font-size: 0.9em; font-weight: 600; }
 .api-audit-empty { margin-top: 8px; }

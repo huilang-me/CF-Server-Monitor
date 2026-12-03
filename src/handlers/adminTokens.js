@@ -1,6 +1,6 @@
 import { validateCredentials } from '../middleware/auth.js';
 import { extractClientIp } from '../middleware/apiToken.js';
-import { createSuccessResponse, createBadRequestResponse, createUnauthorizedResponse } from '../utils/errors.js';
+import { createSuccessResponse, createBadRequestResponse } from '../utils/errors.js';
 import {
   createApiToken,
   deleteApiToken,
@@ -54,7 +54,7 @@ export async function handleApiTokenAdminAction({ request, env, sys, data }) {
 
   if (action === 'api_token_create') {
     if (!await verifyAdminPassword(data?.password, env, sys)) {
-      return createUnauthorizedResponse('invalidCredentials');
+      return createBadRequestResponse('invalidCredentials');
     }
 
     const result = await createApiToken(env.DB, {
@@ -87,7 +87,7 @@ export async function handleApiTokenAdminAction({ request, env, sys, data }) {
 
   if (action === 'api_token_delete') {
     if (!await verifyAdminPassword(data?.password, env, sys)) {
-      return createUnauthorizedResponse('invalidCredentials');
+      return createBadRequestResponse('invalidCredentials');
     }
 
     const result = await deleteApiToken(env.DB, data?.id);
