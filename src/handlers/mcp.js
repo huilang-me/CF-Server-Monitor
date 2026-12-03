@@ -9,7 +9,7 @@
 
 import { authenticateHarnessRequest } from '../middleware/apiToken.js';
 import { buildMcpWwwAuthenticateHeader } from './oauth.js';
-import { loadSiteSettings } from '../utils/settings.js';
+import { loadAppearanceOptions, loadSiteSettings } from '../utils/settings.js';
 import { CURRENT_VERSION } from '../utils/config.js';
 import {
   ServiceError,
@@ -39,6 +39,93 @@ import {
 const SUPPORTED_PROTOCOL_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 const DEFAULT_PROTOCOL_VERSION = '2025-03-26';
 const MAX_MCP_BODY_BYTES = 2 * 1024 * 1024;
+
+// Crisp 64x64 dual-theme SVG icon served publicly at /mcp/icon.svg for MCP 2025-11-25 serverInfo.icons
+const MCP_SERVER_ICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="6" y1="6" x2="58" y2="58" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#059669"/>
+      <stop offset="100%" stop-color="#0f766e"/>
+    </linearGradient>
+  </defs>
+  <rect x="4" y="4" width="56" height="56" rx="14" fill="url(#bg)"/>
+  <rect x="13" y="15" width="38" height="12" rx="3.5" fill="#ecfdf5" fill-opacity="0.18" stroke="#ecfdf5" stroke-width="2.2"/>
+  <circle cx="20" cy="21" r="2.2" fill="#6ee7b7"/>
+  <line x1="26" y1="21" x2="44" y2="21" stroke="#ecfdf5" stroke-width="2.2" stroke-linecap="round"/>
+  <path d="M13 42H21L26 33L32 48L38 37L42 42H51" stroke="#ffffff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>`;
+
+export function handleMcpIconRequest(request) {
+  const method = request.method.toUpperCase();
+  if (method !== 'GET' && method !== 'HEAD') {
+    return new Response('Method Not Allowed', {
+      status: 405,
+      headers: { Allow: 'GET, HEAD, OPTIONS' }
+    });
+  }
+  return new Response(method === 'HEAD' ? null : MCP_SERVER_ICON_SVG, {
+    status: 200,
+    headers: {
+      'Content-Type': 'image/svg+xml; charset=utf-8',
+      'Cache-Control': 'public, max-age=86400',
+      'Access-Control-Allow-Origin': '*',
+      'Cross-Origin-Resource-Policy': 'cross-origin'
+    }
+  });
+}
+
+function inferImageMimeType(urlStr) {
+  const clean = String(urlStr || '').split('?')[0].split('#')[0].toLowerCase();
+  if (clean.endsWith('.svg')) return 'image/svg+xml';
+  if (clean.endsWith('.png')) return 'image/png';
+  if (clean.endsWith('.webp')) return 'image/webp';
+  if (clean.endsWith('.jpg') || clean.endsWith('.jpeg')) return 'image/jpeg';
+  if (clean.endsWith('.ico')) return 'image/x-icon';
+  return 'image/png';
+}
+
+function buildMcpServerIcons(origin, customFavicon = '') {
+  const icons = [];
+  const rawCustom = String(customFavicon || '').trim();
+  if (rawCustom) {
+    let resolvedUrl = '';
+    if (rawCustom.startsWith('https://') || rawCustom.startsWith('http://')) {
+      try {
+        const parsed = new URL(rawCustom);
+        if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+          resolvedUrl = parsed.toString();
+        }
+      } catch (_) {
+        // ignore invalid custom URL
+      }
+    } else if (rawCustom.startsWith('/') && !rawCustom.startsWith('//') && origin) {
+      resolvedUrl = `${origin}${rawCustom}`;
+    }
+    if (resolvedUrl) {
+      const mimeType = inferImageMimeType(resolvedUrl);
+      icons.push({
+        src: resolvedUrl,
+        mimeType,
+        sizes: mimeType === 'image/svg+xml' ? ['any'] : ['48x48']
+      });
+    }
+  }
+  if (origin) {
+    icons.push({
+      src: `${origin}/mcp/icon.svg`,
+      mimeType: 'image/svg+xml',
+      sizes: ['any']
+    });
+    if (!icons.some(item => item.src === `${origin}/favicon.ico`)) {
+      icons.push({
+        src: `${origin}/favicon.ico`,
+        mimeType: 'image/x-icon',
+        sizes: ['48x48']
+      });
+    }
+  }
+  return icons;
+}
 
 const ASSET_META_SCHEMA = {
   type: 'object',
@@ -674,6 +761,32 @@ async function handleSingleRpcMessage(msg, context) {
         ? requestedVersion
         : DEFAULT_PROTOCOL_VERSION;
 
+      let origin = '';
+      try {
+        origin = context.request?.url ? new URL(context.request.url).origin : '';
+      } catch (_) {
+        origin = '';
+      }
+      let appearance = {};
+      try {
+        appearance = await loadAppearanceOptions(context.env.DB);
+      } catch (_) {
+        appearance = {};
+      }
+      const title = String(appearance?.site_title || '').trim() || 'CF Server Monitor';
+      const serverInfo = {
+        name: 'cf-server-monitor-mcp',
+        title,
+        version: CURRENT_VERSION
+      };
+      if (origin) {
+        serverInfo.websiteUrl = origin;
+      }
+      const icons = buildMcpServerIcons(origin, appearance?.favicon);
+      if (icons.length > 0) {
+        serverInfo.icons = icons;
+      }
+
       return jsonRpcSuccess(id, {
         protocolVersion: negotiatedVersion,
         capabilities: {
@@ -681,10 +794,7 @@ async function handleSingleRpcMessage(msg, context) {
           resources: {},
           prompts: {}
         },
-        serverInfo: {
-          name: 'cf-server-monitor-mcp',
-          version: CURRENT_VERSION
-        },
+        serverInfo,
         instructions: `Connected to CF-Server-Monitor (${principal.scope} access). Use cfsm_get_overview or cfsm_list_servers(compact=true) first to inspect assets efficiently. Mutating server configs uses safe partial PATCH semantics; destructive operations require confirm=true.`
       });
     }

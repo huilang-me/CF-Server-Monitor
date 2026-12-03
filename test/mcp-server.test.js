@@ -62,15 +62,27 @@ test('Streamable HTTP MCP protocol lifecycle, scope-filtered tools/list, tools/c
   }), env, { waitUntil() {} });
   assert.equal(unauthRes.status, 401);
 
-  // 2. Initialize + Notification (202 Accepted)
+  // 2. Public MCP SVG icon endpoint + Initialize (SEP-973 icons/title) + Notification (202 Accepted)
+  const iconRes = await worker.fetch(new Request('https://monitor.example.com/mcp/icon.svg'), env, { waitUntil() {} });
+  assert.equal(iconRes.status, 200);
+  assert.match(iconRes.headers.get('Content-Type') || '', /image\/svg\+xml/);
+  assert.equal(iconRes.headers.get('Access-Control-Allow-Origin'), '*');
+  assert.equal(iconRes.headers.get('Cross-Origin-Resource-Policy'), 'cross-origin');
+  assert.match(await iconRes.text(), /<svg[\s>]/);
+
   const initRes = await mcpPost(fullToken, {
     jsonrpc: '2.0',
     id: 1,
     method: 'initialize',
-    params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '1.0' } }
+    params: { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'test', version: '1.0' } }
   });
   assert.equal(initRes.status, 200);
-  assert.equal(initRes.json.result.protocolVersion, '2025-06-18');
+  assert.equal(initRes.json.result.protocolVersion, '2025-11-25');
+  assert.equal(initRes.json.result.serverInfo.websiteUrl, 'https://monitor.example.com');
+  assert.ok(initRes.json.result.serverInfo.title);
+  assert.ok(Array.isArray(initRes.json.result.serverInfo.icons));
+  assert.equal(initRes.json.result.serverInfo.icons[0].src, 'https://monitor.example.com/mcp/icon.svg');
+  assert.equal(initRes.json.result.serverInfo.icons[0].mimeType, 'image/svg+xml');
   assert.ok(initRes.json.result.capabilities.tools);
 
   const notifyRes = await mcpPost(fullToken, {

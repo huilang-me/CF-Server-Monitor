@@ -3,7 +3,7 @@ import { checkOfflineNodes, checkExpiringServers, checkResourceAlerts } from './
 import { updateDatabase } from './database/updateDatabase.js';
 import { handleAdminAPI } from './handlers/admin.js';
 import { handleApiV1Request } from './handlers/apiV1.js';
-import { handleMcpRequest } from './handlers/mcp.js';
+import { handleMcpIconRequest, handleMcpRequest } from './handlers/mcp.js';
 import {
   applyMcpOAuthCors,
   createMcpOAuthOptionsResponse,
@@ -211,6 +211,10 @@ export default {
         return createMcpOAuthOptionsResponse(request);
       }
       return createOptionsResponse(request, corsAllowedOrigins);
+    }
+
+    if (path === '/mcp/icon.svg' || path === '/api/mcp/icon.svg') {
+      return handleMcpIconRequest(request);
     }
 
     if (isOAuthRoute(path)) {

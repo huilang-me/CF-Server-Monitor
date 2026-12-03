@@ -598,7 +598,8 @@ function handleProtectedResourceMetadata(request) {
     authorization_servers: [origin],
     bearer_methods_supported: ['header'],
     scopes_supported: ['mcp:full', 'mcp:read'],
-    resource_name: 'CF-Server-Monitor MCP'
+    resource_name: 'CF-Server-Monitor MCP',
+    resource_documentation: origin
   }, 200, { 'Cache-Control': 'public, max-age=300' });
 }
 
