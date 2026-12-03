@@ -407,7 +407,10 @@ function renderHtmlPage(html, status = 200, extraHeaders = {}) {
       'Cache-Control': 'no-store',
       'Pragma': 'no-cache',
       'X-Frame-Options': 'DENY',
-      'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'",
+      // Omit form-action intentionally: CSP3 enforces form-action across the entire
+      // post-submission 302 redirect chain (e.g. -> oauth-redirect.googleusercontent.com -> gemini.google.com),
+      // which would silently block OAuth callbacks in Chromium/Safari.
+      'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'",
       ...extraHeaders
     }
   });
@@ -482,7 +485,7 @@ function renderConsentHtml({
   .scope-title{font-size:13px;font-weight:600;color:#f1f5f9}
   .scope-desc{font-size:12px;color:#94a3b8;margin-top:2px;line-height:1.4}
   .note{font-size:12px;color:#94a3b8;line-height:1.5;margin-bottom:18px}
-  .actions{display:flex;gap:10px}
+  .actions{display:flex;flex-direction:row-reverse;gap:10px}
   button{flex:1;padding:11px 14px;border-radius:10px;border:none;font-size:14px;font-weight:600;cursor:pointer}
   .btn-approve{background:#10b981;color:#022c22}
   .btn-approve:hover{background:#34d399}
@@ -532,8 +535,8 @@ function renderConsentHtml({
       </div>
       <p class="note">授权后可在「/admin → 系统设置 → API Token 管理」中查看本次 OAuth 授权记录并随时一键吊销。</p>
       <div class="actions">
-        <button class="btn-deny" type="submit" name="decision" value="deny" formnovalidate>拒绝</button>
         <button class="btn-approve" type="submit" name="decision" value="approve">验证并授权</button>
+        <button class="btn-deny" type="submit" name="decision" value="deny" formnovalidate>拒绝</button>
       </div>
     </form>
   </div>

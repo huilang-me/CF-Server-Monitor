@@ -157,6 +157,10 @@ test('Full Gemini-style OAuth 2.1 PKCE flow: DCR -> Authorize -> Token -> MCP ->
   const authUrl = `${ORIGIN}/oauth/authorize?response_type=code&client_id=${encodeURIComponent(dcr.client_id)}&redirect_uri=${encodeURIComponent(redirectUri)}&code_challenge=${challenge}&code_challenge_method=S256&state=state_xyz&scope=mcp:full&resource=${encodeURIComponent(`${ORIGIN}/mcp`)}`;
   const consentRes = await worker.fetch(new Request(authUrl), env, ctx);
   assert.equal(consentRes.status, 200);
+  const consentCsp = consentRes.headers.get('Content-Security-Policy') || '';
+  assert.match(consentCsp, /default-src 'none'/);
+  assert.match(consentCsp, /frame-ancestors 'none'/);
+  assert.doesNotMatch(consentCsp, /form-action/i, 'CSP must not restrict form-action so cross-origin OAuth 302 callbacks are not blocked by browsers');
   const consentHtml = await consentRes.text();
   assert.match(consentHtml, /Google Gemini/);
   const csrfCookie = extractCookieHeader(consentRes.headers.get('Set-Cookie'));
