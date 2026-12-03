@@ -37,6 +37,7 @@ CF-Server-Monitor 是一个部署在 Cloudflare Workers 上的服务器监控系
 - [首次使用](#首次使用)
 - [Agent 参数与安全建议](#agent-参数与安全建议)
 - [配置说明](#配置说明)
+- [智能体 MCP 与 API 接入](#智能体-mcp-与-api-接入)
 - [通知与告警](#通知与告警)
 - [安全建议](#安全建议)
 - [主题与外观](#主题与外观)
@@ -75,6 +76,7 @@ CF-Server-Monitor 是一个部署在 Cloudflare Workers 上的服务器监控系
 | 小组件       | 提供 iOS Scriptable 小组件脚本，适合移动端快速查看                                                |
 | 安全控制      | API Secret、管理员密码、JWT、Turnstile、CORS、CSP 白名单                                      |
 | 主题生态      | 内置主题、Mikus 模式、主题商店、第三方主题反代与预览                                                    |
+| 智能体与 CMDB | 内建 `/mcp` Streamable HTTP MCP、`/api/v1/*` REST API（含 OpenAPI 3.1）、本地多站点 `stdio` 桥接、私有 CMDB 资产元数据与操作审计 |
 | 额度友好      | 按月表轮换、历史查询采样、缓存与限流设计，适配 Cloudflare 免费额度                                          |
 
 ## 系统架构
@@ -320,6 +322,7 @@ docker rm -f cf-probe && docker volume rm cf-probe-data
 | `API_SECRET`           | 是  | Agent 上报密钥；也是首次登录后台的默认密码 |
 | `API_BASE`             | 否  | 前端请求的 Worker API 地址，多个用英文逗号分隔；用于多 Worker 聚合或前后端分离 |
 | `CORS_ALLOWED_ORIGINS` | 否  | 允许跨域访问 API 的来源，多个用英文逗号分隔 |
+| `MCP_API_KEY`          | 否  | 智能体 `/mcp` 与 `/api/v1/*` 的静态兜底密钥（长度需 ≥ 16 位，具备完整业务权限） |
 
 ### GitHub Pages 静态前台
 
@@ -378,6 +381,110 @@ npm run build:github-page
 - 项目地址：<https://github.com/chaos-zhu/cf_monitor_app>
 
 > **第三方风险提醒**：该 App 由第三方开发者维护，并非本项目官方出品，本项目维护者不对其代码、安全性和数据行为负责。
+
+## 智能体 MCP 与 API 接入
+
+项目原生内置了面向 AI 智能体（Harness，如 Antigravity、Claude Code、Codex、OpenClaw、Hermes 等）与自动化脚本的 **Streamable HTTP MCP 服务（`/mcp`）** 与 **RESTful API v1（`/api/v1/*`）**，支持对服务器资产、私有 CMDB 元数据（厂商、实例 ID、SSH 别名/端口/用户、面板与续费链接、自定义 JSON）、探针一键安装命令、站点/告警配置及备份迁移进行全生命周期管理。
+
+### 1. 签发 API Token
+
+1. 登录管理后台 `/admin#/admin` -> 进入 **系统设置** -> 找到 **API Token 与智能体 MCP 接入** 面板。
+2. 填写令牌名称、选择权限范围（`full` 完整管理权限 / `read` 只读权限）与有效期，输入**管理员密码**确认后点击 **生成 API Token**。
+3. 立即复制生成的 `cfsm_...` 令牌（明文仅展示一次，D1 数据库仅存 SHA-256 哈希）；面板上方也提供了一键复制 MCP 配置的快捷按钮。
+   - 若希望通过环境变量免后台初始化接入，也可在 Worker 环境变量中配置长度 ≥ 16 位的 `MCP_API_KEY`。
+
+### 2. 接入 MCP 客户端
+
+#### 方式一：远程 Streamable HTTP 直连（推荐，零本地依赖）
+
+在支持 HTTP MCP 的客户端配置文件中添加（也可在后台面板一键复制）：
+
+```json
+{
+  "mcpServers": {
+    "cf-server-monitor": {
+      "url": "https://你的探针域名/mcp",
+      "headers": {
+        "Authorization": "Bearer cfsm_你的令牌"
+      }
+    }
+  }
+}
+```
+
+#### 方式二：本地 `stdio` 桥接与多站点聚合
+
+适用于仅支持 `stdio` 的客户端，或希望用**单个 MCP 入口同时纳管多套 CF-Server-Monitor 实例**的场景（依赖 Node.js ≥ 20，零额外 npm 包；内置本地握手卸载与 10 分钟工具列表缓存，可节省 60%～75% Worker 请求数）：
+
+```json
+{
+  "mcpServers": {
+    "cf-server-monitor": {
+      "command": "node",
+      "args": ["/绝对路径/CF-Server-Monitor/scripts/mcp-stdio-bridge.mjs"],
+      "env": {
+        "CFSM_URL": "https://你的探针域名",
+        "CFSM_TOKEN": "cfsm_你的令牌"
+      }
+    }
+  }
+}
+```
+
+如需聚合多个站点，将 `env` 替换为 `CFSM_SITES`（工具参数会自动注入 `site` 站点选择器并新增 `cfsm_list_sites` 工具）：
+
+```json
+"env": {
+  "CFSM_SITES": "[{\"alias\":\"prod\",\"url\":\"https://a.example.com\",\"token\":\"cfsm_...\"},{\"alias\":\"lab\",\"url\":\"https://b.example.com\",\"token\":\"cfsm_...\"}]"
+}
+```
+
+### 3. 使用 RESTful API v1 与 OpenAPI 3.1
+
+- **OpenAPI 3.1 自动发现地址**：`https://你的探针域名/api/v1/openapi.json`（可直接导入支持 OpenAPI Action 的智能体平台）。
+- **常用调用示例**：
+
+```bash
+export CFSM_URL="https://你的探针域名"
+export CFSM_TOKEN="cfsm_你的令牌"
+
+# 1. 查询集群健康概览与多币种月/年折算账单成本
+curl -sS "$CFSM_URL/api/v1/overview" \
+  -H "Authorization: Bearer $CFSM_TOKEN"
+
+# 2. 一步创建服务器 + 写入私有 CMDB 元数据 + 直接获取探针安装命令
+curl -sS -X POST "$CFSM_URL/api/v1/servers" \
+  -H "Authorization: Bearer $CFSM_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "Tokyo-Edge-01",
+    "server_group": "Asia",
+    "region": "JP",
+    "price": "36.00",
+    "currency": "$",
+    "billing_cycle": "year",
+    "expire_date": "2027-06-01",
+    "asset_meta": {
+      "provider": "DMIT",
+      "ssh_alias": "tyo-edge-01",
+      "ssh_port": 22,
+      "renewal_url": "https://www.dmit.io/"
+    },
+    "include_install_command": true
+  }'
+
+# 3. 安全增量修改（PATCH 未传字段原样保留，不会误清空其它配置）
+curl -sS -X PATCH "$CFSM_URL/api/v1/servers/<SERVER_UUID>" \
+  -H "Authorization: Bearer $CFSM_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"add_tags": ["k3s"], "asset_meta": {"purpose": "Ingress Node"}}'
+```
+
+### 4. 安全边界与免费版配额说明
+
+- **凭据隔离**：API Token 无法修改管理员账号密码、`jwt_secret`、Passkey，也无法创建或吊销其他 Token；读取设置默认脱敏敏感密钥（`full` 权限显式传 `include_secrets=true` 才返回），删除节点与清空历史表强制校验 `confirm=true`。
+- **CMDB 隐私隔离**：每台机器的 `asset_meta` 也可在后台「编辑服务器 → 资产扩展信息 (CMDB)」中查看编辑，存储在独立侧挂表，公开接口 `/api/servers` 与 `/api/server` 绝不暴露。
+- **免费额度友好**：内置 120 秒 Isolate 缓存、写时懒建表、60 分钟 Token 使用时间写库节流、单次 `env.DB.batch` 批处理以及非探针字段改动零 DO 唤醒。完整端点与 19 个 MCP 工具说明详见 [API.md](API.md)。
 
 ## 通知与告警
 

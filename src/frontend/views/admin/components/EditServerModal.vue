@@ -262,8 +262,10 @@
           </div>
         </div>
       </div>
+      <ServerAssetMetaSection ref="assetMetaSectionRef" v-model="editForm.asset_meta" :trans="trans" />
+
       <div class="modal-footer flex-justify-between">
-        <button @click="$emit('save')" class="btn btn-primary" :disabled="hasPingNodeErrors">{{ trans.save }}</button>
+        <button @click="$emit('save')" class="btn btn-primary" :disabled="hasPingNodeErrors || hasAssetMetaError">{{ trans.save }}</button>
         <button @click="$emit('close')" class="btn">{{ trans.cancel }}</button>
       </div>
     </div>
@@ -271,8 +273,9 @@
 </template>
 
 <script setup>
-import { computed, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import HelpTooltip from '../../../components/HelpTooltip.vue'
+import ServerAssetMetaSection from './ServerAssetMetaSection.vue'
 import { PING_NODE_FIELDS, validatePingNode } from '../../../utils/pingNode.js'
 import { currentLang } from '../../../utils/i18n.js'
 import { BILLING_CYCLES, CURRENCY_OPTIONS, getLocalizedOptionField, normalizePrice, renewExpireDateIfNeeded } from '../../../utils/server.js'
@@ -297,6 +300,8 @@ const pingNodeErrors = computed(() => Object.fromEntries(
   ])
 ))
 
+const assetMetaSectionRef = ref(null)
+const hasAssetMetaError = computed(() => Boolean(assetMetaSectionRef.value?.hasExtraError))
 const hasPingNodeErrors = computed(() => Object.values(pingNodeErrors.value).some(Boolean))
 
 const billingCycleOptions = BILLING_CYCLES

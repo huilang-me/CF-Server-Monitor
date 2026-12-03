@@ -1137,7 +1137,20 @@ const editForm = ref({
   tx_correction: '',
   auto_update: false,
   is_hidden: false,
-  offline_notify_disabled: false
+  offline_notify_disabled: false,
+  asset_meta: {
+    provider: '',
+    instance_id: '',
+    ssh_alias: '',
+    ssh_host: '',
+    ssh_port: 22,
+    ssh_user: '',
+    panel_url: '',
+    renewal_url: '',
+    purpose: '',
+    extra: {},
+    replace_extra: true
+  }
 })
 
 const createBatchEditDefaults = () => ({
@@ -2101,7 +2114,20 @@ const createEditFormFromServer = (server) => ({
     tx_correction: server.tx_correction ?? '',
     auto_update: server.auto_update === '1' || server.auto_update === 1 || server.auto_update === true,
     is_hidden: server.is_hidden === '1',
-    offline_notify_disabled: server.offline_notify_disabled === '1'
+    offline_notify_disabled: server.offline_notify_disabled === '1',
+    asset_meta: {
+      provider: server.asset_meta?.provider || '',
+      instance_id: server.asset_meta?.instance_id || '',
+      ssh_alias: server.asset_meta?.ssh_alias || '',
+      ssh_host: server.asset_meta?.ssh_host || '',
+      ssh_port: server.asset_meta?.ssh_port ?? 22,
+      ssh_user: server.asset_meta?.ssh_user || '',
+      panel_url: server.asset_meta?.panel_url || '',
+      renewal_url: server.asset_meta?.renewal_url || '',
+      purpose: server.asset_meta?.purpose || '',
+      extra: server.asset_meta?.extra && typeof server.asset_meta.extra === 'object' ? { ...server.asset_meta.extra } : {},
+      replace_extra: true
+    }
 })
 
 const openEditModal = (server) => {
@@ -2254,7 +2280,8 @@ const saveEdit = async () => {
     tx_correction: editForm.value.tx_correction,
     auto_update: editForm.value.auto_update ? '1' : '0',
     is_hidden: editForm.value.is_hidden ? '1' : '0',
-    offline_notify_disabled: editForm.value.offline_notify_disabled ? '1' : '0'
+    offline_notify_disabled: editForm.value.offline_notify_disabled ? '1' : '0',
+    asset_meta: editForm.value.asset_meta
   }
 
   try {

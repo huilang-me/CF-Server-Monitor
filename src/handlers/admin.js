@@ -15,6 +15,15 @@ import { scheduleAgentConfigChanged, scheduleAgentReportModeChanged } from '../u
 import { detectBillingCycle, detectCurrencySymbol, normalizeBillingCycle, normalizeCurrency, normalizePrice, renewExpireDateIfNeeded } from '../utils/serverBilling.js';
 import { THEME_PREVIEW_AUTH_TTL_SECONDS } from '../utils/config.js';
 import { handlePasskeyAction } from './passkey.js';
+import { handleApiTokenAdminAction } from './adminTokens.js';
+import {
+  createEmptyAssetMeta,
+  deleteAssetMeta,
+  getAssetMetaMap,
+  invalidateAssetMetaCache,
+  isAssetMetaEmpty,
+  upsertAssetMeta
+} from '../services/harnessStorage.js';
 
 const PING_NODE_FIELDS = ['custom_ct', 'custom_cu', 'custom_cm', 'custom_bd', 'node_1', 'node_2', 'node_3', 'node_4'];
 const THEME_PREVIEW_AUTH_COOKIE = 'cfsm_theme_preview_auth';
@@ -186,7 +195,7 @@ function createSuccessResponseWithCookies(data, cookies = []) {
   return new Response(JSON.stringify(data), { status: 200, headers });
 }
 
-function normalizeThemeUrl(value) {
+export function normalizeThemeUrl(value) {
   if (value === undefined) return undefined;
   const raw = String(value || '').trim();
   if (!raw) return '';
@@ -231,7 +240,7 @@ function getThemeRawIndexUrl(themeUrl) {
   return `https://raw.githubusercontent.com/${themePath}/index.html`;
 }
 
-async function validateThemeUrlAvailable(themeUrl) {
+export async function validateThemeUrlAvailable(themeUrl) {
   if (!themeUrl) return true;
 
   const rawIndexUrl = getThemeRawIndexUrl(themeUrl);
@@ -263,6 +272,7 @@ async function deleteServer(db, id) {
     }
 
     await db.prepare('DELETE FROM servers WHERE id = ?').bind(id).run();
+    await deleteAssetMeta(db, id);
   } catch (err) {
     throw err;
   }
@@ -435,7 +445,7 @@ async function fetchCloudflareUsage(token, accountId, range) {
   };
 }
 
-async function getD1DailyUsage(token, accountId) {
+export async function getD1DailyUsage(token, accountId) {
   if (!token) throw new Error('cloudflareTokenRequired');
   if (!accountId) throw new Error('cloudflareAccountIdRequired');
 
@@ -625,10 +635,14 @@ async function handleListAction({ env, data }) {
   // 管理后台「刷新缓存」会带 refresh: true，跳过本 isolate 的 120 秒列表缓存直接读 D1
   if (data?.refresh === true) {
     clearServersListCache();
+    invalidateAssetMetaCache(env.DB);
   }
 
   const servers = await getAllServers(env.DB);
-  const latestMetricsMap = await getLatestMetricsForAllServers(env.DB);
+  const [latestMetricsMap, assetMetaMap] = await Promise.all([
+    getLatestMetricsForAllServers(env.DB),
+    getAssetMetaMap(env.DB)
+  ]);
 
   const now = Date.now();
   const ONLINE_THRESHOLD = 300000;
@@ -644,7 +658,11 @@ async function handleListAction({ env, data }) {
 
   const serversWithStatus = servers.map(server => {
     const latestMetrics = latestMetricsMap.get(server.id);
-    const item = { ...server, region_override: server.region || '' };
+    const item = {
+      ...server,
+      region_override: server.region || '',
+      asset_meta: assetMetaMap.get(String(server.id)) || createEmptyAssetMeta()
+    };
     let isOnline = false;
 
     if (latestMetrics) {
@@ -772,6 +790,10 @@ const AUTHENTICATED_ADMIN_ACTION_HANDLERS = {
   passkey_register_options: handlePasskeyAction,
   passkey_register_verify: handlePasskeyAction,
   passkey_delete: handlePasskeyAction,
+  api_token_list: handleApiTokenAdminAction,
+  api_token_create: handleApiTokenAdminAction,
+  api_token_delete: handleApiTokenAdminAction,
+  audit_log_list: handleApiTokenAdminAction,
   get_settings: handleGetSettingsAction,
   start_theme_preview: handleStartThemePreviewAction,
   save_theme_options: handleSaveThemeOptionsAction,
@@ -1250,6 +1272,13 @@ export async function handleAdminAPI(request, env, sys, loadFullSettings = null,
       } catch (e) {
         return handleServerMutationError(env.DB, e, 'serverUpdateFailed');
       }
+
+      if (data.asset_meta !== undefined) {
+        const metaRes = await upsertAssetMeta(env.DB, id, data.asset_meta);
+        if (!metaRes.ok) {
+          return createBadRequestResponse(metaRes.error);
+        }
+      }
       
       clearServersListCache();
       scheduleAgentConfigChanged(env, ctx, id);
@@ -1287,11 +1316,16 @@ export async function handleAdminAPI(request, env, sys, loadFullSettings = null,
       try {
         // 顺序读取：settings 走缓存，真正的 D1 查询只有一次，没必要并发打同一连接。
         const servers = await env.DB.prepare('SELECT * FROM servers ORDER BY sort_order ASC').all();
+        const assetMetaMap = await getAssetMetaMap(env.DB);
+        const exportedServers = (servers.results || []).map(srv => {
+          const meta = assetMetaMap.get(String(srv.id));
+          return meta && !isAssetMetaEmpty(meta) ? { ...srv, asset_meta: meta } : srv;
+        });
         const siteSettings = await loadSiteSettings(env.DB);
         const appearanceSettings = await loadAppearanceOptions(env.DB);
         return createSuccessResponse({
           success: true,
-          servers: servers.results || [],
+          servers: exportedServers,
           settings: pickExportableSettings(siteSettings, appearanceSettings),
           message: 'serversExported'
         });
@@ -1403,6 +1437,9 @@ export async function handleAdminAPI(request, env, sys, loadFullSettings = null,
             skipped++;
             skippedIds.push(server.id);
             continue;
+          }
+          if (server.asset_meta && typeof server.asset_meta === 'object') {
+            await upsertAssetMeta(env.DB, server.id, server.asset_meta);
           }
           imported++;
         } catch (e) {
