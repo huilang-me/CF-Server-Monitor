@@ -533,7 +533,7 @@ function renderConsentHtml({
           </label>
         </div>
       </div>
-      <p class="note">授权后可在「/admin → 系统设置 → API Token 管理」中查看本次 OAuth 授权记录并随时一键吊销。</p>
+      <p class="note">授权后可在「/admin → API/MCP 服务」中查看本次 OAuth 授权记录并随时一键吊销。</p>
       <div class="actions">
         <button class="btn-approve" type="submit" name="decision" value="approve">验证并授权</button>
         <button class="btn-deny" type="submit" name="decision" value="deny" formnovalidate>拒绝</button>

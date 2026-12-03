@@ -838,8 +838,6 @@
 
       <PasskeyManager :trans="trans" :api-index="selectedApiIndex" :active="activeTab === 'settings'" :available="passkeyAvailable" />
 
-      <ApiTokenManager :trans="trans" :api-index="selectedApiIndex" :active="activeTab === 'settings'" />
-
       <div class="settings-section">
         <div class="section-title"><span>▸</span> {{ trans.pingNodes }}</div>
 
@@ -895,7 +893,6 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import HelpTooltip from '../../../components/HelpTooltip.vue'
 import PasskeyManager from './PasskeyManager.vue'
-import ApiTokenManager from './ApiTokenManager.vue'
 import { FRONTEND_WS_TIMEOUT_MINUTES_MAX, HISTORY } from '../../../utils/constants.js'
 import { PING_NODE_FIELDS, validatePingNode } from '../../../utils/pingNode.js'
 import { LANGUAGES, LANGUAGE_MAP } from '../../../locales'

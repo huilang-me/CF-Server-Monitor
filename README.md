@@ -390,7 +390,7 @@ npm run build:github-page
 
 ### 1. 签发 API Token
 
-1. 登录管理后台 `/admin#/admin` -> 进入 **系统设置** -> 找到 **API Token 与智能体 MCP 接入** 面板。
+1. 登录管理后台 `/admin#/admin` -> 切换到顶部 **API/MCP 服务** 标签页。
 2. 填写令牌名称、选择权限范围（`full` 完整管理权限 / `read` 只读权限）与有效期，输入**管理员密码**确认后点击 **生成 API Token**。
 3. 立即复制生成的 `cfsm_...` 令牌（明文仅展示一次，D1 数据库仅存 SHA-256 哈希）；面板上方也提供了一键复制 MCP 配置的快捷按钮。
    - 若希望通过环境变量免后台初始化接入，也可在 Worker 环境变量中配置长度 ≥ 16 位的 `MCP_API_KEY`。
@@ -416,7 +416,7 @@ npm run build:github-page
 
 #### 方式二：标准 OAuth 2.1 连接（Gemini / Claude.ai / ChatGPT 等远端连接器）
 
-`/mcp` 原生实现 MCP Authorization 规范（RFC 9728 / 8414 / 7591 动态注册 + PKCE `S256` + `refresh_token` / `/oauth/revoke`）。在 **Gemini 网页/App、Claude.ai、ChatGPT** 等强制要求 OAuth 的客户端中，直接填写服务器地址 `https://你的探针域名/mcp`，按引导跳转至本站授权页输入管理员账号密码并选择 `mcp:full` 或 `mcp:read` 即可完成连接；授权记录会同步出现在后台「API Token 管理」列表中，支持随时一键吊销。
+`/mcp` 原生实现 MCP Authorization 规范（RFC 9728 / 8414 / 7591 动态注册 + PKCE `S256` + `refresh_token` / `/oauth/revoke`）。在 **Gemini 网页/App、Claude.ai、ChatGPT** 等强制要求 OAuth 的客户端中，直接填写服务器地址 `https://你的探针域名/mcp`，按引导跳转至本站授权页输入管理员账号密码并选择 `mcp:full` 或 `mcp:read` 即可完成连接；授权记录会同步出现在后台「API/MCP 服务」标签页的已授权列表中，支持随时一键吊销。
 
 #### 方式三：本地 `stdio` 桥接与多站点聚合
 

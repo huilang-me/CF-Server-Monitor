@@ -391,7 +391,7 @@ CF-Server-Monitor includes a built-in **Streamable HTTP MCP server (`/mcp`)** an
 
 ### 1. Create an API Token
 
-1. Log in to `/admin#/admin` -> open **Settings** -> scroll to **API Tokens & Agent MCP Access**.
+1. Log in to `/admin#/admin` -> open the top-level **API / MCP** tab.
 2. Enter a token name, choose a scope (`full` or `read`) and expiration, verify your **admin password**, and click **Create API Token**.
 3. Copy the `cfsm_...` token immediately (shown only once; D1 stores only its SHA-256 hash). You can also set an environment variable `MCP_API_KEY` (≥ 16 chars) on the Worker for headless bootstrap.
 
@@ -414,7 +414,7 @@ CF-Server-Monitor includes a built-in **Streamable HTTP MCP server (`/mcp`)** an
 
 #### Option B: Standard OAuth 2.1 Connectors (Gemini / Claude.ai / ChatGPT)
 
-`/mcp` natively implements the MCP Authorization specification (RFC 9728 / 8414 / 7591 Dynamic Client Registration + PKCE `S256` + `refresh_token` / `/oauth/revoke`). In OAuth-only connectors such as **Google Gemini, Claude.ai, or ChatGPT**, simply enter `https://your-monitor-domain/mcp`, sign in on the built-in consent page with your admin password, and pick `mcp:full` or `mcp:read`. Issued authorizations appear in `/admin` under **API Tokens** and can be revoked with one click at any time.
+`/mcp` natively implements the MCP Authorization specification (RFC 9728 / 8414 / 7591 Dynamic Client Registration + PKCE `S256` + `refresh_token` / `/oauth/revoke`). In OAuth-only connectors such as **Google Gemini, Claude.ai, or ChatGPT**, simply enter `https://your-monitor-domain/mcp`, sign in on the built-in consent page with your admin password, and pick `mcp:full` or `mcp:read`. Issued authorizations appear in `/admin` under the **API / MCP** tab and can be revoked with one click at any time.
 
 #### Option C: Local `stdio` Bridge & Multi-Site Aggregation
 

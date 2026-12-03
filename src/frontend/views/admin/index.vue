@@ -92,6 +92,11 @@
           >{{ trans.settings }}</button>
           <button
             class="tab-btn"
+            :class="{ active: activeTab === 'apiMcp' }"
+            @click="activeTab = 'apiMcp'"
+          >{{ trans.apiMcpService }}</button>
+          <button
+            class="tab-btn"
             :class="{ active: activeTab === 'database' }"
             @click="activeTab = 'database'"
           >{{ trans.dbManagement }}</button>
@@ -162,6 +167,12 @@
           @send-test-notification="sendTestNotification"
           @query-d1-usage="queryD1Usage"
           @alert-message="alertMessage = $event"
+        />
+
+        <ApiTokenManager
+          :trans="trans"
+          :active-tab="activeTab"
+          :api-index="selectedApiIndex"
         />
 
         <DatabasePanel
@@ -617,6 +628,7 @@ import HelpTooltip from '../../components/HelpTooltip.vue'
 import AdminLogin from './components/AdminLogin.vue'
 import ServerTable from './components/ServerTable.vue'
 import SettingsPanel from './components/SettingsPanel.vue'
+import ApiTokenManager from './components/ApiTokenManager.vue'
 import DatabasePanel from './components/DatabasePanel.vue'
 import ThemeStorePanel from './components/ThemeStorePanel.vue'
 import DonationPanel from './components/DonationPanel.vue'
