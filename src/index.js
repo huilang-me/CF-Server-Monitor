@@ -2,6 +2,8 @@ import { initDatabase, weeklyCleanup, getMetricsHistory, clearHistory } from './
 import { checkOfflineNodes, checkExpiringServers, checkResourceAlerts } from './services/notification.js';
 import { updateDatabase } from './database/updateDatabase.js';
 import { handleAdminAPI } from './handlers/admin.js';
+import { handleApiV1Request } from './handlers/apiV1.js';
+import { handleMcpRequest } from './handlers/mcp.js';
 import { serveFrontend } from './handlers/frontend.js';
 import { handleUpdate, handleWebSocketUpgrade, handleUpdateWebSocketUpgrade } from './handlers/update.js';
 import { handleServerAPI, handleServersAPI } from './handlers/dashboard.js';
@@ -225,9 +227,11 @@ export default {
     const bypassTurnstilePaths = [
       '/admin/api',
       '/api/ws',
+      '/mcp',
+      '/api/mcp',
     ];
 
-    const isApiRequest = path.startsWith('/api/') || path.startsWith('/admin/api');
+    const isApiRequest = path.startsWith('/api/') || path.startsWith('/admin/api') || path === '/mcp';
     if (path === '/api/config' || path === '/api/theme_options' || path === '/clearHistory') {
       await initDatabase(env.DB);
     }
@@ -236,6 +240,7 @@ export default {
     // 带 token 或 verified header 时则走完整验证流程，以便复用 verified 字段返回验证结果
     const isTurnstileBypassed = (reqPath) => {
       if (bypassTurnstilePaths.includes(reqPath)) return true;
+      if (reqPath === '/api/v1' || reqPath.startsWith('/api/v1/')) return true;
       if (reqPath === '/api/config' && !request.headers.get('X-Turnstile-Token') && !request.headers.get('X-Turnstile-Verified')) return true;
       return false;
     };
@@ -278,6 +283,16 @@ export default {
     async function ensureFullSettings() {
       sys = await loadSettings(env.DB);
       return sys;
+    }
+
+    if (path === '/mcp' || path === '/api/mcp') {
+      const mcpResponse = await handleMcpRequest(request, env, sys, ctx);
+      return applyCors(mcpResponse, request, corsAllowedOrigins);
+    }
+
+    if (path === '/api/v1' || path.startsWith('/api/v1/')) {
+      const apiV1Response = await handleApiV1Request(request, env, sys, ctx);
+      return applyCors(apiV1Response, request, corsAllowedOrigins);
     }
 
     const routes = [

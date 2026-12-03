@@ -68,7 +68,8 @@
 - [6. 定时任务 (Cron)](#6-定时任务-cron)
 - [7. 错误码速查表](#7-错误码速查表)
 - [8. 完整 cURL 示例](#8-完整-curl-示例)
-- [9. 版本与变更说明](#9-版本与变更说明)
+- [9. 智能体 Harness 资产管理 API v1 与 MCP 服务](#9-智能体-harness-资产管理-api-v1-与-mcp-服务)
+- [10. 版本与变更说明](#10-版本与变更说明)
 
 ***
 
@@ -2292,8 +2293,76 @@ curl -X POST https://status.example.com/admin/api \
 
 ***
 
-## 9. 版本与变更说明
+## 9. 智能体 Harness 资产管理 API v1 与 MCP 服务
 
+为方便 AI 智能体（Harness，如 Antigravity、Claude Code、Codex、OpenClaw、Hermes 等）与自动化工具管理服务器资产、私有 CMDB 信息与探针部署，项目在 Worker 内建了 **RESTful API v1（`/api/v1/*`）** 与 **无状态 Streamable HTTP MCP（`/mcp`）**，并在仓库中提供零依赖本地桥接器 `scripts/mcp-stdio-bridge.mjs`。
+
+### 9.1 API Token 鉴权与安全护栏
+
+- **传递方式**：`Authorization: Bearer cfsm_<token>` 或 `X-API-Key: cfsm_<token>`（也支持长度 ≥ 16 的 Worker 环境变量 `MCP_API_KEY` 静态兜底）。
+- **权限范围**：
+  - `read`：只读访问概览、账单折算统计、服务器列表/详情（含真实公网 IP 与私有 `asset_meta`）、监控历史、脱敏站点设置、Cloudflare 用量、主题商店与审计日志。
+  - `full`：在 `read` 基础上支持创建/增量修改/批量修改/排序/删除服务器、读写私有 CMDB `asset_meta`、生成探针安装/卸载命令（内含 `API_SECRET`）、增量修改站点/外观/主题/告警配置、导入导出备份及执行数据库维护。
+- **安全隔离硬规则**：
+  - 任何 API Token（包括 `full` 与 `MCP_API_KEY`）**均不可访问 `/admin/api` 的凭据/Passkey/Token 管理动作，也不可通过 `/api/v1/settings` 修改 `username`、`password`、`jwt_secret`**（返回 `403 credential_modification_forbidden`）。
+  - 读取设置默认将 `tg_bot_token`、`cloudflare_token`、`turnstile_secret_key`、`app_password`、`api_secret` 脱敏为 `"***configured***"`；仅 `full` 权限显式携带 `include_secrets=true` 时返回明文（`password` 哈希与 `jwt_secret` 永不返回）。
+  - 删除服务器（`DELETE /api/v1/servers/:id`、`batch-delete`）与清空历史表（`clear-history`）强制要求显式传入 `confirm=true`。
+
+### 9.2 RESTful API v1 端点速查（`/api/v1/*`）
+
+统一响应包裹：`{ "ok": true, "data": ... }` / `{ "ok": false, "error": { "code": "...", "message": "..." } }`。
+
+- `GET /api/v1/openapi.json`：公开 OpenAPI 3.1.0 规范文档（自动填充当前站点 `origin`）。
+- `GET /api/v1/overview`：集群在线统计、告警概况、临期节点与多币种月/年折算成本（`billing_by_currency`）。
+- `GET /api/v1/servers`：支持 `status`、`group`、`region`、`tag`、`provider`、`purpose`、`search`、`expiring_within_days`、`compact=true`、`refresh=true`。
+- `POST /api/v1/servers`：一步式创建服务器 + 私有 `asset_meta`，支持 `include_install_command=true` 直接返回探针一键安装命令。
+- `GET /api/v1/servers/:id`：获取单台服务器完整配置、最新指标、真实 IPv4/IPv6 与私有 `asset_meta`。
+- `PATCH /api/v1/servers/:id`：安全增量修改（未传字段原样保留；支持 `add_tags` / `remove_tags` 与 `asset_meta` 键值增量合并，仅修改非探针字段时不唤醒 Durable Object）。
+- `DELETE /api/v1/servers/:id?confirm=true`：级联删除服务器、历史指标与 `asset_meta`。
+- `POST /api/v1/servers/batch-patch` / `POST /api/v1/servers/batch-delete` / `PUT /api/v1/servers/order`：单次 `env.DB.batch` 批量更新、批量删除（需 `confirm=true`）与排序。
+- `GET /api/v1/servers/:id/history?hours=24&metrics=all`：按指标组（`cpu,ram,disk,net,ping,loss,connections` 或 `all`）查询历史序列。
+- `POST /api/v1/servers/:id/agent-command` & `POST /api/v1/agent-command/auto-discovery`：生成 `linux` / `docker` / `windows` / `mac` 探针安装、卸载或自动发现命令。
+- `GET /api/v1/settings` & `PATCH /api/v1/settings`：读取或增量合并站点、外观、主题与告警配置。
+- `POST /api/v1/notifications/test`、`GET /api/v1/usage`、`GET /api/v1/themes`。
+- `GET /api/v1/backup/export` & `POST /api/v1/backup/import`：包含 `asset_meta` 的全量备份与恢复（支持 `upsert=true`）。
+- `POST /api/v1/maintenance/upgrade-db` & `POST /api/v1/maintenance/clear-history`（需 `confirm=true`）。
+- `GET /api/v1/audit-logs`：查询最近 500 条智能体与 API 写操作审计记录。
+
+### 9.3 Streamable HTTP MCP（`/mcp`）与本地 `stdio` 桥接
+
+1. **远程 Streamable HTTP 直连**（推荐）：
+   ```json
+   {
+     "mcpServers": {
+       "cf-server-monitor": {
+         "url": "https://status.example.com/mcp",
+         "headers": {
+           "Authorization": "Bearer cfsm_YOUR_API_TOKEN"
+         }
+       }
+     }
+   }
+   ```
+2. **本地 `stdio` 桥接 / 多站点聚合**（内置本地握手卸载与 10 分钟元数据缓存，节省 60%～75% Worker 请求配额）：
+   ```json
+   {
+     "mcpServers": {
+       "cf-server-monitor": {
+         "command": "node",
+         "args": ["/path/to/CF-Server-Monitor/scripts/mcp-stdio-bridge.mjs"],
+         "env": {
+           "CFSM_SITES": "[{\"alias\":\"prod\",\"url\":\"https://a.example.com\",\"token\":\"cfsm_...\"},{\"alias\":\"lab\",\"url\":\"https://b.example.com\",\"token\":\"cfsm_...\"}]"
+         }
+       }
+     }
+   }
+   ```
+
+***
+
+## 10. 版本与变更说明
+
+- **2026-12-03**：新增面向智能体 Harness 的完整资产管理体系：D1 多 API Token 管理（`api_tokens`）与 `MCP_API_KEY` 兜底、私有 CMDB 资产元数据侧挂表（`server_asset_meta`）、环形写操作审计日志（`api_audit_logs`）、RESTful API v1（`/api/v1/*` + `/api/v1/openapi.json`）、Worker 原生无状态 Streamable HTTP MCP（`/mcp`，19 个工具 + Resources + Prompts）以及本地单/多站点 `stdio` 桥接脚本 `scripts/mcp-stdio-bridge.mjs`。
 - **2026-11-13**：新增 `app_password` 站点设置（后台「安全设置 → App 访问口令」）：第三方 App / iOS 小组件通过 `X-App-Password` 请求头获得只读权限，可访问私有站点、隐藏服务器和超过 24 小时的历史；长度 16-32 位，留空不启用。携带正确口令时同样跳过全局 Turnstile，登录验证不受影响。
 - **2026-09-07**：统一 Ping/丢包取值约定并与 WSS 对齐：`false` / 字段缺失表示未配置、未上报或未取样（前端不显示）；`null` 表示该轮探测超时/未取到有效 RTT（前端显示 Timeout）。历史接口读取旧数据时按同行的 `loss=100` 归位，不再把“未上报”误显示成超时。
 - **2026-08-20**：新增 `frontend_ws_timeout_minutes` 站点设置与 `/api/config` 字段；默认 `0` 不超时，正整数表示前端实时订阅连接的分钟级寿命上限。

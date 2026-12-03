@@ -37,6 +37,7 @@ Security is stricter by design: the Agent only reports metrics one way, does not
 - [First Use](#first-use)
 - [Agent Parameters and Security](#agent-parameters-and-security)
 - [Configuration](#configuration)
+- [AI Agent MCP and API](#ai-agent-mcp-and-api)
 - [Notifications and Alerts](#notifications-and-alerts)
 - [Security Notes](#security-notes)
 - [Themes and Appearance](#themes-and-appearance)
@@ -75,6 +76,7 @@ Compared with traditional controller-style monitoring tools, CF-Server-Monitor i
 | Widget | iOS Scriptable widget script for quick mobile status checks |
 | Security | API Secret, admin password, JWT, Turnstile, CORS, CSP allowlists |
 | Theme ecosystem | Built-in theme, Mikus mode, theme store, third-party theme proxy and preview |
+| AI Agent & CMDB | Built-in `/mcp` Streamable HTTP MCP, `/api/v1/*` REST API (OpenAPI 3.1), local multi-site `stdio` bridge, private CMDB asset metadata, and audit logs |
 | Cloudflare-friendly | Monthly table rotation, sampled history queries, caching, and rate controls for free-tier usage |
 
 ## Architecture
@@ -310,6 +312,7 @@ docker rm -f cf-probe && docker volume rm cf-probe-data
 | `API_SECRET` | Yes | Agent reporting secret and initial admin password |
 | `API_BASE` | No | Worker API base URLs for frontend requests, comma-separated; useful for multi-Worker aggregation or separated frontend/backend deployments |
 | `CORS_ALLOWED_ORIGINS` | No | Allowed API origins, comma-separated |
+| `MCP_API_KEY` | No | Optional static fallback key (≥ 16 chars) granting full operational access to `/mcp` and `/api/v1/*` |
 
 ### GitHub Pages Static Frontend
 
@@ -368,6 +371,107 @@ A community-developed third-party mobile app is available for Android and iOS:
 - Project URL: <https://github.com/chaos-zhu/cf_monitor_app>
 
 > **Third-party risk notice**: This app is maintained by a third-party developer and is not an official part of this project. The maintainers of this project are not responsible for its code, security, or data behavior.
+
+## AI Agent MCP and API
+
+CF-Server-Monitor includes a built-in **Streamable HTTP MCP server (`/mcp`)** and **RESTful API v1 (`/api/v1/*`)** designed for AI Agent Harnesses (Antigravity, Claude Code, Codex, OpenClaw, Hermes, etc.) and automation scripts to manage server assets, private CMDB metadata (provider, instance ID, SSH alias/host/port/user, panel & renewal URLs, custom JSON), one-liner probe install commands, settings, alerts, and backups.
+
+### 1. Create an API Token
+
+1. Log in to `/admin#/admin` -> open **Settings** -> scroll to **API Tokens & Agent MCP Access**.
+2. Enter a token name, choose a scope (`full` or `read`) and expiration, verify your **admin password**, and click **Create API Token**.
+3. Copy the `cfsm_...` token immediately (shown only once; D1 stores only its SHA-256 hash). You can also set an environment variable `MCP_API_KEY` (≥ 16 chars) on the Worker for headless bootstrap.
+
+### 2. Connect an MCP Client
+
+#### Option A: Remote Streamable HTTP (Recommended, zero local setup)
+
+```json
+{
+  "mcpServers": {
+    "cf-server-monitor": {
+      "url": "https://your-monitor-domain/mcp",
+      "headers": {
+        "Authorization": "Bearer cfsm_YOUR_API_TOKEN"
+      }
+    }
+  }
+}
+```
+
+#### Option B: Local `stdio` Bridge & Multi-Site Aggregation
+
+For stdio-only clients or managing **multiple CF-Server-Monitor deployments through one MCP server** (requires Node.js ≥ 20, zero external packages; offloads handshakes locally and caches `tools/list` for 10 minutes to save 60%–75% Worker requests):
+
+```json
+{
+  "mcpServers": {
+    "cf-server-monitor": {
+      "command": "node",
+      "args": ["/abs/path/to/CF-Server-Monitor/scripts/mcp-stdio-bridge.mjs"],
+      "env": {
+        "CFSM_URL": "https://your-monitor-domain",
+        "CFSM_TOKEN": "cfsm_YOUR_API_TOKEN"
+      }
+    }
+  }
+}
+```
+
+For multi-site mode, pass `CFSM_SITES` instead (injects an optional `site` selector into every tool and adds `cfsm_list_sites`):
+
+```json
+"env": {
+  "CFSM_SITES": "[{\"alias\":\"prod\",\"url\":\"https://a.example.com\",\"token\":\"cfsm_...\"},{\"alias\":\"lab\",\"url\":\"https://b.example.com\",\"token\":\"cfsm_...\"}]"
+}
+```
+
+### 3. RESTful API v1 & OpenAPI 3.1 Quickstart
+
+- **OpenAPI 3.1 Spec**: `https://your-monitor-domain/api/v1/openapi.json`
+- **Quick `curl` Examples**:
+
+```bash
+export CFSM_URL="https://your-monitor-domain"
+export CFSM_TOKEN="cfsm_YOUR_API_TOKEN"
+
+# 1. Fleet health & normalized monthly/annual billing run-rate
+curl -sS "$CFSM_URL/api/v1/overview" \
+  -H "Authorization: Bearer $CFSM_TOKEN"
+
+# 2. One-shot server creation + private CMDB asset_meta + probe install command
+curl -sS -X POST "$CFSM_URL/api/v1/servers" \
+  -H "Authorization: Bearer $CFSM_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "Tokyo-Edge-01",
+    "server_group": "Asia",
+    "region": "JP",
+    "price": "36.00",
+    "currency": "$",
+    "billing_cycle": "year",
+    "expire_date": "2027-06-01",
+    "asset_meta": {
+      "provider": "DMIT",
+      "ssh_alias": "tyo-edge-01",
+      "ssh_port": 22,
+      "renewal_url": "https://www.dmit.io/"
+    },
+    "include_install_command": true
+  }'
+
+# 3. Safe partial PATCH (omitted fields remain intact)
+curl -sS -X PATCH "$CFSM_URL/api/v1/servers/<SERVER_UUID>" \
+  -H "Authorization: Bearer $CFSM_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"add_tags": ["k3s"], "asset_meta": {"purpose": "Ingress Node"}}'
+```
+
+### 4. Security & Cloudflare Free-Tier Notes
+
+- **Credential Isolation**: API tokens cannot modify admin `username`/`password`/`jwt_secret`/Passkeys or mint/revoke other tokens. Settings secrets are masked by default (`include_secrets=true` requires `full` scope), and destructive operations require `confirm=true`.
+- **Private CMDB Storage**: `asset_meta` is stored in a dedicated sidecar table (editable in Admin -> Edit Server -> Asset Metadata) and is never exposed on public `/api/servers` or `/api/server`.
+- **Free-Tier Friendly**: Uses 120s isolate caches, write-only lazy DDL, 60-minute token usage throttling, `env.DB.batch` batching, and zero DO wakeups on metadata-only edits. See [API.md](API.md) for full details.
 
 ## Notifications and Alerts
 
