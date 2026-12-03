@@ -412,7 +412,11 @@ CF-Server-Monitor includes a built-in **Streamable HTTP MCP server (`/mcp`)** an
 }
 ```
 
-#### Option B: Local `stdio` Bridge & Multi-Site Aggregation
+#### Option B: Standard OAuth 2.1 Connectors (Gemini / Claude.ai / ChatGPT)
+
+`/mcp` natively implements the MCP Authorization specification (RFC 9728 / 8414 / 7591 Dynamic Client Registration + PKCE `S256` + `refresh_token` / `/oauth/revoke`). In OAuth-only connectors such as **Google Gemini, Claude.ai, or ChatGPT**, simply enter `https://your-monitor-domain/mcp`, sign in on the built-in consent page with your admin password, and pick `mcp:full` or `mcp:read`. Issued authorizations appear in `/admin` under **API Tokens** and can be revoked with one click at any time.
+
+#### Option C: Local `stdio` Bridge & Multi-Site Aggregation
 
 For stdio-only clients or managing **multiple CF-Server-Monitor deployments through one MCP server** (requires Node.js ≥ 20, zero external packages; offloads handshakes locally and caches `tools/list` for 10 minutes to save 60%–75% Worker requests):
 

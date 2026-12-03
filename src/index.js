@@ -4,6 +4,12 @@ import { updateDatabase } from './database/updateDatabase.js';
 import { handleAdminAPI } from './handlers/admin.js';
 import { handleApiV1Request } from './handlers/apiV1.js';
 import { handleMcpRequest } from './handlers/mcp.js';
+import {
+  applyMcpOAuthCors,
+  createMcpOAuthOptionsResponse,
+  handleOAuthRequest,
+  isOAuthRoute
+} from './handlers/oauth.js';
 import { serveFrontend } from './handlers/frontend.js';
 import { handleUpdate, handleWebSocketUpgrade, handleUpdateWebSocketUpgrade } from './handlers/update.js';
 import { handleServerAPI, handleServersAPI } from './handlers/dashboard.js';
@@ -201,7 +207,14 @@ export default {
     }
     
     if (method === 'OPTIONS') {
+      if (isOAuthRoute(path) || path === '/mcp' || path === '/api/mcp') {
+        return createMcpOAuthOptionsResponse(request);
+      }
       return createOptionsResponse(request, corsAllowedOrigins);
+    }
+
+    if (isOAuthRoute(path)) {
+      return handleOAuthRequest(request, env, null);
     }
 
     if (method === 'GET' && path === '/admin/') {
@@ -287,7 +300,7 @@ export default {
 
     if (path === '/mcp' || path === '/api/mcp') {
       const mcpResponse = await handleMcpRequest(request, env, sys, ctx);
-      return applyCors(mcpResponse, request, corsAllowedOrigins);
+      return applyMcpOAuthCors(applyCors(mcpResponse, request, corsAllowedOrigins));
     }
 
     if (path === '/api/v1' || path.startsWith('/api/v1/')) {

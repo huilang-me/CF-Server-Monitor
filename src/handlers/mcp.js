@@ -8,6 +8,7 @@
 //   - Scope-aware tools/list hides write tools from read-only tokens
 
 import { authenticateHarnessRequest } from '../middleware/apiToken.js';
+import { buildMcpWwwAuthenticateHeader } from './oauth.js';
 import { loadSiteSettings } from '../utils/settings.js';
 import { CURRENT_VERSION } from '../utils/config.js';
 import {
@@ -35,7 +36,7 @@ import {
   sendTestNotificationForHarness
 } from '../services/assetManager.js';
 
-const SUPPORTED_PROTOCOL_VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'];
+const SUPPORTED_PROTOCOL_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 const DEFAULT_PROTOCOL_VERSION = '2025-03-26';
 const MAX_MCP_BODY_BYTES = 2 * 1024 * 1024;
 
@@ -783,8 +784,29 @@ async function handleSingleRpcMessage(msg, context) {
 export async function handleMcpRequest(request, env, sys = null, ctx = null) {
   const method = request.method.toUpperCase();
 
-  // Stateless Streamable HTTP spec: GET /mcp returns 405 indicating no standalone SSE stream
+  // Stateless Streamable HTTP spec:
+  // - If an unauthenticated SSE client probes GET /mcp with Accept: text/event-stream,
+  //   return 401 with RFC 9728 WWW-Authenticate so OAuth clients can discover authorization metadata.
+  // - Otherwise return 405 Method Not Allowed indicating no standalone SSE stream.
   if (method === 'GET') {
+    const accept = String(request.headers.get('Accept') || '').toLowerCase();
+    if (accept.includes('text/event-stream')) {
+      const principal = await authenticateHarnessRequest(request, env, sys, ctx);
+      if (!principal.authenticated) {
+        const hasToken = Boolean(request.headers.get('Authorization') || request.headers.get('X-API-Key'));
+        return new Response(JSON.stringify(jsonRpcError(null, -32001, principal.message || 'Unauthorized')), {
+          status: 401,
+          headers: {
+            'Content-Type': 'application/json; charset=utf-8',
+            'WWW-Authenticate': buildMcpWwwAuthenticateHeader(
+              request,
+              hasToken ? 'invalid_token' : '',
+              hasToken ? (principal.message || 'Invalid token') : ''
+            )
+          }
+        });
+      }
+    }
     return new Response(JSON.stringify(jsonRpcError(null, -32000, 'Stateless MCP endpoint: use POST for JSON-RPC messages')), {
       status: 405,
       headers: {
@@ -810,11 +832,16 @@ export async function handleMcpRequest(request, env, sys = null, ctx = null) {
 
   const principal = await authenticateHarnessRequest(request, env, sys, ctx);
   if (!principal.authenticated) {
+    const hasToken = Boolean(request.headers.get('Authorization') || request.headers.get('X-API-Key'));
     return new Response(JSON.stringify(jsonRpcError(null, -32001, principal.message || 'Unauthorized')), {
       status: 401,
       headers: {
         'Content-Type': 'application/json; charset=utf-8',
-        'WWW-Authenticate': 'Bearer realm="CF-Server-Monitor MCP"'
+        'WWW-Authenticate': buildMcpWwwAuthenticateHeader(
+          request,
+          hasToken ? 'invalid_token' : '',
+          hasToken ? (principal.message || 'Invalid token') : ''
+        )
       }
     });
   }

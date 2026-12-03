@@ -13,8 +13,14 @@
 import { getAuthenticatedToken } from './auth.js';
 import { loadSiteSettings } from '../utils/settings.js';
 import {
+  OAUTH_ACCESS_TOKEN_PREFIX,
+  OAUTH_REFRESH_TOKEN_PREFIX,
+  verifyOAuthAccessToken
+} from '../handlers/oauth.js';
+import {
   API_TOKEN_PREFIX,
   constantTimeSecretMatch,
+  findValidApiTokenById,
   findValidApiTokenByRaw,
   touchApiTokenUsage
 } from '../services/harnessStorage.js';
@@ -48,6 +54,47 @@ export function extractApiCredential(request) {
 export async function authenticateHarnessRequest(request, env, sys = null, ctx = null) {
   const { token, source } = extractApiCredential(request);
   const ip = extractClientIp(request);
+
+  // 0. OAuth 2.1 Access Token (cfsm_oat.<payload>.<sig>, backed by revocable api_tokens row)
+  if (token.startsWith(OAUTH_REFRESH_TOKEN_PREFIX)) {
+    return {
+      authenticated: false,
+      code: 'invalid_oauth_token',
+      message: 'Refresh tokens cannot be used as bearer access tokens'
+    };
+  }
+  if (token.startsWith(OAUTH_ACCESS_TOKEN_PREFIX)) {
+    const resolvedSys = sys || await loadSiteSettings(env.DB);
+    const claims = await verifyOAuthAccessToken(token, request, env, resolvedSys);
+    if (!claims) {
+      return {
+        authenticated: false,
+        code: 'invalid_oauth_token',
+        message: 'Invalid or expired OAuth access token'
+      };
+    }
+    const matched = await findValidApiTokenById(env.DB, claims.tokenId);
+    if (!matched) {
+      return {
+        authenticated: false,
+        code: 'invalid_oauth_token',
+        message: 'OAuth authorization has been revoked or expired'
+      };
+    }
+    touchApiTokenUsage(env.DB, ctx, matched, ip);
+    return {
+      authenticated: true,
+      kind: 'oauth_token',
+      id: matched.id,
+      name: matched.name,
+      tokenPrefix: matched.token_prefix,
+      scope: matched.scope,
+      canRead: true,
+      canMutate: matched.scope === 'full',
+      canManageCredentials: false,
+      ip
+    };
+  }
 
   // 1. Database-backed cfsm_* API Token
   if (token.startsWith(API_TOKEN_PREFIX)) {

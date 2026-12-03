@@ -414,7 +414,11 @@ npm run build:github-page
 }
 ```
 
-#### 方式二：本地 `stdio` 桥接与多站点聚合
+#### 方式二：标准 OAuth 2.1 连接（Gemini / Claude.ai / ChatGPT 等远端连接器）
+
+`/mcp` 原生实现 MCP Authorization 规范（RFC 9728 / 8414 / 7591 动态注册 + PKCE `S256` + `refresh_token` / `/oauth/revoke`）。在 **Gemini 网页/App、Claude.ai、ChatGPT** 等强制要求 OAuth 的客户端中，直接填写服务器地址 `https://你的探针域名/mcp`，按引导跳转至本站授权页输入管理员账号密码并选择 `mcp:full` 或 `mcp:read` 即可完成连接；授权记录会同步出现在后台「API Token 管理」列表中，支持随时一键吊销。
+
+#### 方式三：本地 `stdio` 桥接与多站点聚合
 
 适用于仅支持 `stdio` 的客户端，或希望用**单个 MCP 入口同时纳管多套 CF-Server-Monitor 实例**的场景（依赖 Node.js ≥ 20，零额外 npm 包；内置本地握手卸载与 10 分钟工具列表缓存，可节省 60%～75% Worker 请求数）：
 

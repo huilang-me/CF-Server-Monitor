@@ -117,6 +117,13 @@ export async function ensureHarnessTables(db) {
     db.prepare(`
       CREATE INDEX IF NOT EXISTS idx_api_audit_logs_ts
       ON api_audit_logs(timestamp DESC)
+    `),
+    db.prepare(`
+      CREATE TABLE IF NOT EXISTS oauth_codes (
+        code_hash TEXT PRIMARY KEY,
+        expires_at INTEGER NOT NULL,
+        consumed_at INTEGER
+      )
     `)
   ];
 
@@ -311,6 +318,53 @@ export async function findValidApiTokenByRaw(db, rawToken, now = Date.now()) {
     return null;
   }
   return matched;
+}
+
+export async function findValidApiTokenById(db, id, now = Date.now()) {
+  const cleanId = stripControlChars(id, 64);
+  if (!cleanId) return null;
+  const tokens = await loadCachedApiTokens(db, now);
+  const matched = tokens.find(t => t.id === cleanId);
+  if (!matched) return null;
+  if (matched.expires_at !== null && now >= matched.expires_at) {
+    return null;
+  }
+  return matched;
+}
+
+export async function storeOAuthAuthorizationCode(db, codeHash, expiresAt, now = Date.now()) {
+  const cleanHash = stripControlChars(codeHash, 128);
+  if (!cleanHash || !Number.isFinite(expiresAt)) return false;
+  await ensureHarnessTables(db);
+  const statements = [
+    db.prepare('DELETE FROM oauth_codes WHERE expires_at <= ?').bind(now),
+    db.prepare(
+      'INSERT INTO oauth_codes (code_hash, expires_at, consumed_at) VALUES (?, ?, NULL)'
+    ).bind(cleanHash, Math.floor(expiresAt))
+  ];
+  if (typeof db.batch === 'function') {
+    await db.batch(statements);
+  } else {
+    for (const stmt of statements) {
+      await stmt.run();
+    }
+  }
+  return true;
+}
+
+export async function consumeOAuthAuthorizationCode(db, codeHash, now = Date.now()) {
+  const cleanHash = stripControlChars(codeHash, 128);
+  if (!cleanHash) return false;
+  try {
+    const res = await db.prepare(
+      'UPDATE oauth_codes SET consumed_at = ? WHERE code_hash = ? AND consumed_at IS NULL AND expires_at > ?'
+    ).bind(now, cleanHash, now).run();
+    const changes = res?.meta?.changes;
+    return changes !== undefined ? Number(changes) > 0 : false;
+  } catch (e) {
+    if (isMissingTableError(e)) return false;
+    throw e;
+  }
 }
 
 export function touchApiTokenUsage(db, ctx, tokenRow, clientIp = '', now = Date.now()) {
