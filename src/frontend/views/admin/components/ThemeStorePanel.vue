@@ -41,37 +41,11 @@
           </div>
         </div>
 
-        <div class="admin-theme-card" :class="{ active: activeAdminTheme === 'emerald-light' }">
-          <div class="admin-theme-swatch swatch-emerald">
-            <span class="swatch-dot"></span>
-            <span class="swatch-bar"></span>
-            <span class="swatch-chip">Emerald</span>
-          </div>
-          <div class="admin-theme-card-body">
-            <div class="theme-header">
-              <h3 class="theme-title">{{ trans.adminThemeEmeraldTitle }}</h3>
-              <span v-if="activeAdminTheme === 'emerald-light'" class="admin-theme-active-badge">{{ trans.adminThemeActive }}</span>
-            </div>
-            <p class="theme-desc admin-theme-card-desc">{{ trans.adminThemeEmeraldDesc }}</p>
-            <div class="theme-actions">
-              <button
-                type="button"
-                class="btn btn-sm"
-                :class="{ 'btn-primary': activeAdminTheme !== 'emerald-light' }"
-                :disabled="applyingAdminTheme === 'emerald-light' || activeAdminTheme === 'emerald-light'"
-                @click="applyAdminThemeChoice('emerald-light')"
-              >
-                {{ applyingAdminTheme === 'emerald-light' ? trans.saving : (activeAdminTheme === 'emerald-light' ? `✓ ${trans.adminThemeActive}` : trans.adminThemeUseThis) }}
-              </button>
-            </div>
-          </div>
-        </div>
-
         <div class="admin-theme-card" :class="{ active: activeAdminTheme === 'follow' }">
           <div class="admin-theme-swatch swatch-follow">
             <span class="swatch-dot"></span>
             <span class="swatch-bar"></span>
-            <span class="swatch-chip">admin.css</span>
+            <span class="swatch-chip">Gen-2</span>
           </div>
           <div class="admin-theme-card-body">
             <div class="theme-header">
@@ -109,6 +83,12 @@
             placeholder="https://github.com/Author/theme/tree/commitid"
             @keyup.enter="applyCustomAdminTheme"
           >
+          <button
+            type="button"
+            class="btn"
+            :disabled="!customAdminThemeUrl || previewingThemeId === '__custom_admin__'"
+            @click="previewCustomAdminTheme"
+          >👁 {{ previewingThemeId === '__custom_admin__' ? trans.saving : trans.preview }}</button>
           <button
             type="button"
             class="btn btn-primary"
@@ -226,8 +206,8 @@
               <h3 class="theme-title">{{ theme.title }}</h3>
               <span v-if="getSelectedVersion(theme)" class="theme-version">{{ getVersionBadge(getSelectedVersion(theme)) }}</span>
             </div>
-            <div v-if="(theme.tags && theme.tags.length) || theme.supports_admin_css" class="theme-tags">
-              <span v-if="theme.supports_admin_css" class="theme-tag theme-tag-admin-css">{{ trans.adminThemeSupportsCss }}</span>
+            <div v-if="(theme.tags && theme.tags.length) || theme.supports_admin || theme.supports_admin_html" class="theme-tags">
+              <span v-if="theme.supports_admin || theme.supports_admin_html" class="theme-tag theme-tag-admin-css">{{ trans.adminThemeSupportsGen2 }}</span>
               <span v-for="tag in (theme.tags || [])" :key="tag" class="theme-tag">{{ tag }}</span>
             </div>
             <p v-if="getThemeDescription(theme)" class="theme-desc">{{ getThemeDescription(theme) }}</p>
@@ -277,7 +257,7 @@
                 :disabled="!getSelectedThemeUrl(theme) || applyingThemeId === theme.id"
               >⇄ {{ applyingThemeId === theme.id ? trans.saving : trans.switchTheme }}</button>
               <button
-                v-if="theme.supports_admin_css"
+                v-if="theme.supports_admin || theme.supports_admin_html"
                 @click="applyStoreThemeToAdmin(theme)"
                 class="btn btn-sm"
                 :disabled="!getSelectedThemeUrl(theme) || applyingAdminTheme === theme.id"
@@ -293,7 +273,7 @@
               <div class="theme-new-plus">+</div>
               <pre class="theme-new-tree">my-theme/
 ├── index.html
-├── admin.css (optional)
+├── admin.html (Gen-2)
 └── assets/</pre>
             </div>
           </div>
@@ -359,7 +339,6 @@ const loadingVersions = reactive({})
 const activeAdminTheme = computed(() => String(props.currentAdminTheme || props.settings?.admin_theme || 'builtin').trim() || 'builtin')
 const currentAdminThemeLabel = computed(() => {
   if (activeAdminTheme.value === 'builtin') return props.trans.adminThemeBuiltinTitle
-  if (activeAdminTheme.value === 'emerald-light') return props.trans.adminThemeEmeraldTitle
   if (activeAdminTheme.value === 'follow') return props.trans.adminThemeFollowTitle
   return activeAdminTheme.value
 })
@@ -720,7 +699,7 @@ const isCurrentTheme = (theme) => {
   return props.currentThemeUrl && props.currentThemeUrl === getSelectedThemeUrl(theme)
 }
 
-const previewThemeUrl = async (themeUrl, previewingId) => {
+const previewThemeUrl = async (themeUrl, previewingId, scope = 'visitor') => {
   if (!themeUrl) {
     return
   }
@@ -730,7 +709,8 @@ const previewThemeUrl = async (themeUrl, previewingId) => {
   try {
     const result = await adminApi({
       action: 'start_theme_preview',
-      theme_url: themeUrl
+      theme_url: themeUrl,
+      scope
     }, props.selectedApiIndex)
 
     if (result.error) {
@@ -891,6 +871,16 @@ const saveAdminThemeChoice = async (targetValue, applyingKey) => {
 const applyAdminThemeChoice = async (choice) => {
   if (activeAdminTheme.value === choice) return
   await saveAdminThemeChoice(choice, choice)
+}
+
+const previewCustomAdminTheme = async () => {
+  const normalizedUrl = normalizeThemeStoreUrl(customAdminThemeUrl.value)
+  if (!normalizedUrl) {
+    showThemeMessage(props.trans.invalidAdminTheme)
+    return
+  }
+  customAdminThemeUrl.value = normalizedUrl
+  await previewThemeUrl(normalizedUrl, '__custom_admin__', 'admin')
 }
 
 const applyCustomAdminTheme = async () => {

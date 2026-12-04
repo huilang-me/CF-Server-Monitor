@@ -21,6 +21,7 @@ import { checkAuth } from '../middleware/auth.js';
 
 const IMMUTABLE_ASSET_CACHE_CONTROL = 'public, max-age=31536000, immutable';
 const PREVIEW_COOKIE = 'cfsm_theme_preview';
+const PREVIEW_ADMIN_COOKIE = 'cfsm_admin_theme_preview';
 const PREVIEW_AUTH_COOKIE = 'cfsm_theme_preview_auth';
 
 let filesCache = null;
@@ -188,94 +189,26 @@ function normalizeThemeUrl(value) {
   return normalizeGithubTreeThemeUrl(value);
 }
 
-export function resolveExternalAdminThemeUrl(settings = {}) {
+export function resolveConfiguredAdminThemeUrl(settings = {}) {
   const adminTheme = normalizeAdminTheme(settings?.admin_theme);
-  if (adminTheme === 'builtin' || adminTheme === 'emerald-light') {
-    return '';
+  if (adminTheme === 'builtin') {
+    return { themeUrl: '', requireAdminHtml: false };
   }
   if (adminTheme === ADMIN_THEME_FOLLOW) {
-    return normalizeThemeUrl(settings?.theme_url);
+    return {
+      themeUrl: normalizeThemeUrl(settings?.theme_url),
+      requireAdminHtml: true
+    };
   }
-  return normalizeThemeUrl(adminTheme);
+  return {
+    themeUrl: normalizeThemeUrl(adminTheme),
+    requireAdminHtml: false
+  };
 }
 
-function buildEmptyAdminCssResponse(comment, extraHeaders = {}) {
-  return new Response(`/* ${comment} */\n`, {
-    status: 200,
-    headers: {
-      'Content-Type': 'text/css; charset=utf-8',
-      'X-Content-Type-Options': 'nosniff',
-      'Cache-Control': 'no-cache',
-      ...extraHeaders
-    }
-  });
-}
-
-export async function serveAdminThemeCss(request, env, settings = null) {
-  const effectiveSettings = settings || await loadSettings(env.DB);
-  const url = new URL(request.url);
-  const previewParam = url.searchParams.get('preview_url');
-
-  let targetThemeUrl = '';
-  let isPreview = false;
-  if (previewParam) {
-    const normalizedPreview = normalizeThemeUrl(previewParam);
-    if (!normalizedPreview) {
-      return buildEmptyAdminCssResponse('invalid preview theme url', { 'X-CFSM-Admin-Theme-Fallback': '1' });
-    }
-    const isAdminAuthed = await checkAuth(request, env, effectiveSettings) ||
-      await checkPreviewAuth(request, env, effectiveSettings);
-    if (!isAdminAuthed) {
-      return new Response('Admin theme preview requires admin login', {
-        status: 401,
-        headers: {
-          'Content-Type': 'text/plain;charset=UTF-8',
-          'X-Content-Type-Options': 'nosniff'
-        }
-      });
-    }
-    targetThemeUrl = normalizedPreview;
-    isPreview = true;
-  } else {
-    targetThemeUrl = resolveExternalAdminThemeUrl(effectiveSettings);
-  }
-
-  if (!targetThemeUrl) {
-    return buildEmptyAdminCssResponse('builtin admin theme');
-  }
-
-  const parsedTheme = parseThemeUrl(targetThemeUrl);
-  if (!parsedTheme) {
-    return buildEmptyAdminCssResponse('invalid external admin theme', { 'X-CFSM-Admin-Theme-Fallback': '1' });
-  }
-
-  try {
-    const response = await fetchWithCache(
-      `${parsedTheme.rawBase}/admin.css`,
-      'text/css; charset=utf-8',
-      `${parsedTheme.cacheBase}/admin.css`,
-      getThemeWorkerCacheTtl(parsedTheme)
-    );
-
-    if (!response.ok) {
-      return buildEmptyAdminCssResponse('external admin.css not found; falling back to builtin admin theme', {
-        'X-CFSM-Admin-Theme-Fallback': '1'
-      });
-    }
-
-    const cssText = await response.text();
-    const headers = new Headers({
-      'Content-Type': 'text/css; charset=utf-8',
-      'X-Content-Type-Options': 'nosniff',
-      'X-CFSM-Admin-Theme-External': '1',
-      'Cache-Control': isPreview ? 'no-store' : getThemeAssetBrowserCacheControl(parsedTheme)
-    });
-    return new Response(cssText, { status: 200, headers });
-  } catch (_) {
-    return buildEmptyAdminCssResponse('failed to fetch external admin.css; falling back to builtin admin theme', {
-      'X-CFSM-Admin-Theme-Fallback': '1'
-    });
-  }
+export function resolveConfiguredAdminThemeMode(settings = {}) {
+  const resolved = resolveConfiguredAdminThemeUrl(settings);
+  return resolved.themeUrl ? 'third_party' : 'builtin';
 }
 
 function parseThemeUrl(themeUrl) {
@@ -336,17 +269,31 @@ function getPreviewThemeUrlFromCookie(request) {
   }
 }
 
-function buildPreviewCookie(request, themeUrl) {
-  const secure = new URL(request.url).protocol === 'https:' ? '; Secure' : '';
-  return `${PREVIEW_COOKIE}=${encodeURIComponent(themeUrl)}; Max-Age=${THEME_ASSET_CACHE_TTL_SECONDS}; Path=/; SameSite=Lax${secure}`;
+function getAdminPreviewThemeUrlFromCookie(request) {
+  const value = getCookie(request, PREVIEW_ADMIN_COOKIE);
+  if (!value) return '';
+  try {
+    return normalizeThemeUrl(decodeURIComponent(value));
+  } catch (_) {
+    return '';
+  }
 }
 
-function buildClearPreviewCookie(request) {
+function buildPreviewCookie(request, themeUrl, cookieName = PREVIEW_COOKIE) {
   const secure = new URL(request.url).protocol === 'https:' ? '; Secure' : '';
-  return `${PREVIEW_COOKIE}=; Max-Age=0; Path=/; SameSite=Lax${secure}`;
+  return `${cookieName}=${encodeURIComponent(themeUrl)}; Max-Age=${THEME_ASSET_CACHE_TTL_SECONDS}; Path=/; SameSite=Lax${secure}`;
+}
+
+function buildClearPreviewCookie(request, cookieName = PREVIEW_COOKIE) {
+  const secure = new URL(request.url).protocol === 'https:' ? '; Secure' : '';
+  return `${cookieName}=; Max-Age=0; Path=/; SameSite=Lax${secure}`;
 }
 
 async function checkPreviewAuth(request, env, settings) {
+  if (await checkAuth(request, env, settings)) {
+    return true;
+  }
+
   const token = getCookie(request, PREVIEW_AUTH_COOKIE);
   if (!token) return false;
 
@@ -372,8 +319,14 @@ function getPreviewThemeUrlFromQuery(url) {
   return normalizeThemeUrl(url.searchParams.get('theme_url'));
 }
 
-function normalizeAssetPath(pathname) {
-  const raw = pathname.slice('/assets/'.length);
+function getAdminPreviewThemeUrlFromQuery(url) {
+  if (!url.searchParams.has('admin_theme_url')) return '';
+  return normalizeThemeUrl(url.searchParams.get('admin_theme_url'));
+}
+
+function normalizeAssetPath(pathname, prefix = '/assets/') {
+  if (!pathname.startsWith(prefix)) return '';
+  const raw = pathname.slice(prefix.length);
   if (!raw) return '';
 
   try {
@@ -387,8 +340,8 @@ function normalizeAssetPath(pathname) {
   }
 }
 
-function normalizeThemeAssetUrls(html) {
-  return html.replace(/\b(src|href)=(["'])\.?\/?assets\//gi, '$1=$2/assets/');
+function normalizeThemeAssetUrls(html, assetPrefix = '/assets/') {
+  return html.replace(/\b(src|href)=(["'])\.?\/?assets\//gi, `$1=$2${assetPrefix}`);
 }
 
 function stripBrowserCacheHeaders(response) {
@@ -448,10 +401,10 @@ async function fetchWithCache(rawUrl, contentType, workerCacheUrl, workerCacheTt
   return stripBrowserCacheHeaders(response);
 }
 
-async function serveThemeAsset(request, themeUrl) {
+async function serveThemeAsset(request, themeUrl, prefix = '/assets/') {
   const parsedTheme = parseThemeUrl(themeUrl);
   const url = new URL(request.url);
-  const assetPath = normalizeAssetPath(url.pathname);
+  const assetPath = normalizeAssetPath(url.pathname, prefix);
 
   if (!parsedTheme || !assetPath) {
     return new Response('Not Found', {
@@ -495,30 +448,40 @@ async function loadThemeIndex(themeUrl) {
   );
 
   if (!response.ok) return null;
-  return normalizeThemeAssetUrls(await response.text());
+  return normalizeThemeAssetUrls(await response.text(), '/assets/');
 }
 
-function buildHtmlResponse(html, settings, request, env = {}, previewThemeUrl = '') {
-  const rendered = injectAppearanceSettings(html, settings, env);
-  let finalHtml = rendered.html;
+async function loadAdminThemeHtml(themeUrl, { requireAdminHtml = true, assetPrefix = '/assets/' } = {}) {
+  const parsedTheme = parseThemeUrl(themeUrl);
+  if (!parsedTheme) return null;
 
-  try {
-    const reqUrl = new URL(request.url);
-    const isAdminRoute = shouldUseBuiltinFrontend(reqUrl.pathname);
-    const isEmergencyBypass = reqUrl.searchParams.get('adminTheme') === 'builtin';
-    if (isAdminRoute && !isEmergencyBypass) {
-      const externalAdminUrl = resolveExternalAdminThemeUrl(settings);
-      if (externalAdminUrl) {
-        const parsed = parseThemeUrl(externalAdminUrl);
-        const versionTag = parsed?.ref ? parsed.ref.slice(0, 12) : 'custom';
-        const linkTag = `<link id="cfsm-external-admin-theme" rel="stylesheet" href="/admin/theme.css?v=${encodeURIComponent(versionTag)}">`;
-        finalHtml = insertBeforeHeadClose(finalHtml, linkTag);
-      }
-    }
-  } catch (_) {
-    // ignore malformed URL
+  const ttl = getThemeWorkerCacheTtl(parsedTheme);
+  const adminRes = await fetchWithCache(
+    `${parsedTheme.rawBase}/admin.html`,
+    'text/html;charset=UTF-8',
+    `${parsedTheme.cacheBase}/admin.html`,
+    ttl
+  );
+  if (adminRes.ok) {
+    return normalizeThemeAssetUrls(await adminRes.text(), assetPrefix);
   }
 
+  if (requireAdminHtml) {
+    return null;
+  }
+
+  const indexRes = await fetchWithCache(
+    `${parsedTheme.rawBase}/index.html`,
+    'text/html;charset=UTF-8',
+    `${parsedTheme.cacheBase}/index.html`,
+    ttl
+  );
+  if (!indexRes.ok) return null;
+  return normalizeThemeAssetUrls(await indexRes.text(), assetPrefix);
+}
+
+function buildHtmlResponse(html, settings, request, env = {}, previewThemeUrl = '', previewAdminThemeUrl = '') {
+  const rendered = injectAppearanceSettings(html, settings, env);
   const headers = new Headers({
     'Content-Type': 'text/html;charset=UTF-8',
     'X-Content-Type-Options': 'nosniff',
@@ -527,12 +490,18 @@ function buildHtmlResponse(html, settings, request, env = {}, previewThemeUrl = 
   });
 
   if (previewThemeUrl) {
-    headers.append('Set-Cookie', buildPreviewCookie(request, previewThemeUrl));
+    headers.append('Set-Cookie', buildPreviewCookie(request, previewThemeUrl, PREVIEW_COOKIE));
   } else if (getPreviewThemeUrlFromCookie(request)) {
-    headers.append('Set-Cookie', buildClearPreviewCookie(request));
+    headers.append('Set-Cookie', buildClearPreviewCookie(request, PREVIEW_COOKIE));
   }
 
-  return new Response(finalHtml, { headers });
+  if (previewAdminThemeUrl) {
+    headers.append('Set-Cookie', buildPreviewCookie(request, previewAdminThemeUrl, PREVIEW_ADMIN_COOKIE));
+  } else if (getAdminPreviewThemeUrlFromCookie(request)) {
+    headers.append('Set-Cookie', buildClearPreviewCookie(request, PREVIEW_ADMIN_COOKIE));
+  }
+
+  return new Response(rendered.html, { headers });
 }
 
 function buildThemeIndexErrorResponse() {
@@ -580,6 +549,25 @@ function resolveThemeUrlForAsset(request, settings) {
   };
 }
 
+function resolveAdminThemeForAsset(request, settings) {
+  const url = new URL(request.url);
+  const queryAdminThemeUrl = getAdminPreviewThemeUrlFromQuery(url);
+  if (queryAdminThemeUrl) {
+    return { themeUrl: queryAdminThemeUrl, preview: true };
+  }
+
+  const cookieAdminThemeUrl = getAdminPreviewThemeUrlFromCookie(request);
+  if (cookieAdminThemeUrl) {
+    return { themeUrl: cookieAdminThemeUrl, preview: true };
+  }
+
+  const configured = resolveConfiguredAdminThemeUrl(settings);
+  return {
+    themeUrl: configured.themeUrl,
+    preview: false
+  };
+}
+
 function shouldUseBuiltinFrontend(path) {
   return path === '/admin' || path.startsWith('/admin/');
 }
@@ -590,6 +578,20 @@ export async function serveFrontend(request, env, settings = null) {
 
   if (!settings) {
     settings = await loadSettings(env.DB);
+  }
+
+  if (request.method === 'GET' && path.startsWith('/admin/assets/')) {
+    const resolvedAdmin = resolveAdminThemeForAsset(request, settings);
+    if (!resolvedAdmin.themeUrl) {
+      return new Response('Not Found', {
+        status: 404,
+        headers: { 'Content-Type': 'text/plain;charset=UTF-8' }
+      });
+    }
+    if (resolvedAdmin.preview && !await checkPreviewAuth(request, env, settings)) {
+      return buildPreviewUnauthorizedResponse(request, true);
+    }
+    return serveThemeAsset(request, resolvedAdmin.themeUrl, '/admin/assets/');
   }
 
   if (request.method === 'GET' && path.startsWith('/assets/')) {
@@ -603,18 +605,55 @@ export async function serveFrontend(request, env, settings = null) {
     if (resolvedTheme.preview && !await checkPreviewAuth(request, env, settings)) {
       return buildPreviewUnauthorizedResponse(request, true);
     }
-    return serveThemeAsset(request, resolvedTheme.themeUrl);
+    return serveThemeAsset(request, resolvedTheme.themeUrl, '/assets/');
+  }
+
+  const configuredThemeUrl = normalizeThemeUrl(settings.theme_url);
+
+  if (shouldUseBuiltinFrontend(path)) {
+    const isEmergencyBypass = url.searchParams.get('adminTheme') === 'builtin';
+    if (!isEmergencyBypass) {
+      const previewAdminThemeUrl = getAdminPreviewThemeUrlFromQuery(url);
+      if (previewAdminThemeUrl && !await checkPreviewAuth(request, env, settings)) {
+        return buildPreviewUnauthorizedResponse(request);
+      }
+
+      const configuredAdmin = resolveConfiguredAdminThemeUrl(settings);
+      const effectiveAdminUrl = previewAdminThemeUrl || configuredAdmin.themeUrl;
+      const requireAdminHtml = previewAdminThemeUrl ? false : configuredAdmin.requireAdminHtml;
+
+      if (effectiveAdminUrl) {
+        const sharesVisitorAssets = !previewAdminThemeUrl && effectiveAdminUrl === configuredThemeUrl;
+        const assetPrefix = sharesVisitorAssets ? '/assets/' : '/admin/assets/';
+        const adminHtml = await loadAdminThemeHtml(effectiveAdminUrl, {
+          requireAdminHtml,
+          assetPrefix
+        });
+        if (adminHtml) {
+          return buildHtmlResponse(adminHtml, settings, request, env, '', previewAdminThemeUrl);
+        }
+      }
+    }
+
+    const files = await loadFrontendFiles(env);
+    const html = files['dashboard.html'];
+    if (html) {
+      return buildHtmlResponse(html, settings, request, env);
+    }
+    return new Response('Frontend not available. Please build the frontend first with `npm run build:frontend`.', {
+      status: 503,
+      headers: { 'Content-Type': 'text/plain;charset=UTF-8' }
+    });
   }
 
   const previewThemeUrl = getPreviewThemeUrlFromQuery(url);
-  const configuredThemeUrl = normalizeThemeUrl(settings.theme_url);
   const effectiveThemeUrl = previewThemeUrl || configuredThemeUrl;
 
   if (previewThemeUrl && !await checkPreviewAuth(request, env, settings)) {
     return buildPreviewUnauthorizedResponse(request);
   }
 
-  if (!shouldUseBuiltinFrontend(path) && effectiveThemeUrl) {
+  if (effectiveThemeUrl) {
     const themeHtml = await loadThemeIndex(effectiveThemeUrl);
     if (themeHtml) {
       return buildHtmlResponse(themeHtml, settings, request, env, previewThemeUrl);
