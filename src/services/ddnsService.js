@@ -18,6 +18,7 @@ import {
   getServerDdnsConfig,
   loadCachedDdnsMap,
   normalizeDdnsDomain,
+  parseDdnsDomains,
   recordAuditLog,
   updateServerDdnsSyncState
 } from './harnessStorage.js';
@@ -90,10 +91,8 @@ export function resolveDdnsToken(siteSettings = {}, overrideToken = '') {
   if (explicitOverride) return explicitOverride;
   const dedicated = String(siteSettings?.cf_dns_token || '').trim();
   if (dedicated) return dedicated;
-  if (String(siteSettings?.cf_dns_reuse_cf_token || '') === 'true') {
-    return String(siteSettings?.cloudflare_token || '').trim();
-  }
-  return '';
+  // Unified Cloudflare API Token: reuse cloudflare_token automatically when dedicated cf_dns_token is empty
+  return String(siteSettings?.cloudflare_token || '').trim();
 }
 
 async function cfApiRequest(path, token, { method = 'GET', body = null, fetchImpl = fetch } = {}) {
@@ -285,9 +284,11 @@ export async function syncServerDdns(env, server, ddnsConfig, {
   const settings = siteSettings || await loadSiteSettings(env.DB);
   const config = ddnsConfig || await getServerDdnsConfig(env.DB, server.id);
 
-  if (!config.domain) {
+  const domains = parseDdnsDomains(config.domains?.length ? config.domains : config.domain);
+  if (domains.length === 0) {
     return { ok: false, server_id: server.id, server_name: server.name || server.id, status: 'skipped', error: 'No DDNS domain configured' };
   }
+  const canonicalDomainStr = domains.join(',');
 
   const token = resolveDdnsToken(settings);
   if (!token) {
@@ -298,7 +299,7 @@ export async function syncServerDdns(env, server, ddnsConfig, {
       last_status: 'error',
       last_error: errMsg
     }, now);
-    return { ok: false, server_id: server.id, server_name: server.name || server.id, domain: config.domain, status: 'error', error: errMsg };
+    return { ok: false, server_id: server.id, server_name: server.name || server.id, domain: canonicalDomainStr, domains, status: 'error', error: errMsg };
   }
 
   const ipv4 = isValidIpv4(currentIpv4) ? String(currentIpv4).trim() : '';
@@ -320,35 +321,38 @@ export async function syncServerDdns(env, server, ddnsConfig, {
       last_status: 'error',
       last_error: errMsg
     }, now);
-    return { ok: false, server_id: server.id, server_name: server.name || server.id, domain: config.domain, status: 'error', error: errMsg };
+    return { ok: false, server_id: server.id, server_name: server.name || server.id, domain: canonicalDomainStr, domains, status: 'error', error: errMsg };
   }
 
   const timezone = settings?.notification_timezone || DEFAULT_NOTIFICATION_TIMEZONE;
   const comment = buildDdnsComment(trigger, timezone, now);
 
   try {
-    const zoneId = await resolveZoneIdForDomain(
-      config.domain,
-      token,
-      config.zone_id || settings?.cf_dns_zone_id || '',
-      { fetchImpl, now }
-    );
-
     const results = [];
-    for (const target of targets) {
-      const r = await upsertSingleDnsRecord({
-        zoneId,
-        domain: config.domain,
-        recordType: target.type,
-        ip: target.ip,
-        proxied: config.proxied,
-        ttl: config.ttl,
-        comment,
+    const zoneIds = new Set();
+    for (const fqdn of domains) {
+      const zoneId = await resolveZoneIdForDomain(
+        fqdn,
         token,
-        force,
-        fetchImpl
-      });
-      results.push(r);
+        config.zone_id || settings?.cf_dns_zone_id || '',
+        { fetchImpl, now }
+      );
+      zoneIds.add(zoneId);
+      for (const target of targets) {
+        const r = await upsertSingleDnsRecord({
+          zoneId,
+          domain: fqdn,
+          recordType: target.type,
+          ip: target.ip,
+          proxied: config.proxied,
+          ttl: config.ttl,
+          comment,
+          token,
+          force,
+          fetchImpl
+        });
+        results.push({ domain: fqdn, zone_id: zoneId, ...r });
+      }
     }
 
     const changedResults = results.filter(r => r.action === 'created' || r.action === 'updated');
@@ -368,7 +372,7 @@ export async function syncServerDdns(env, server, ddnsConfig, {
 
     if (changedResults.length > 0) {
       const summaryLines = changedResults.map(r =>
-        `${r.type} ${config.domain}: ${r.previous_ip ? `${r.previous_ip} -> ` : '(new) '}${r.ip}`
+        `${r.type} ${r.domain}: ${r.previous_ip ? `${r.previous_ip} -> ` : '(new) '}${r.ip}`
       ).join('; ');
 
       await recordAuditLog(env.DB, {
@@ -386,8 +390,8 @@ export async function syncServerDdns(env, server, ddnsConfig, {
         const modeText = trigger === 'manual' ? '手动' : '自动';
         const notifMsg = [
           `服务器: ${server.name || server.id}`,
-          `域名: ${config.domain}`,
-          ...changedResults.map(r => `${r.type} 记录 (${r.action === 'created' ? '新建' : '更新'}): ${r.previous_ip ? `${r.previous_ip} → ` : ''}${r.ip}`),
+          `域名: ${domains.join(', ')}`,
+          ...changedResults.map(r => `${r.type} ${r.domain} (${r.action === 'created' ? '新建' : '更新'}): ${r.previous_ip ? `${r.previous_ip} → ` : ''}${r.ip}`),
           `备注: ${comment}`
         ].join('\n');
         await sendNotification(settings, notifMsg, {
@@ -402,8 +406,10 @@ export async function syncServerDdns(env, server, ddnsConfig, {
       ok: true,
       server_id: server.id,
       server_name: server.name || server.id,
-      domain: config.domain,
-      zone_id: zoneId,
+      domain: canonicalDomainStr,
+      domains,
+      zone_id: Array.from(zoneIds)[0] || '',
+      zone_ids: Array.from(zoneIds),
       trigger,
       status: overallStatus,
       comment,
@@ -507,7 +513,8 @@ export async function listDdnsOverview(env, siteSettings = null) {
       server_id: String(server.id),
       enabled: false,
       domain: '',
-      record_types: 'A',
+      domains: [],
+      record_types: 'both',
       proxied: false,
       ttl: 1,
       zone_id: '',
@@ -542,6 +549,7 @@ export async function listDdnsOverview(env, siteSettings = null) {
       current_ipv6: currentIpv6,
       enabled: Boolean(cfg.enabled),
       domain: cfg.domain,
+      domains: parseDdnsDomains(cfg.domains?.length ? cfg.domains : cfg.domain),
       record_types: cfg.record_types,
       proxied: Boolean(cfg.proxied),
       ttl: cfg.ttl,

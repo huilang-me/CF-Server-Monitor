@@ -718,7 +718,10 @@ async function handleListAction({ env, data }) {
     item.ddns = {
       enabled: Boolean(ddnsCfg.enabled),
       domain: ddnsCfg.domain || '',
-      record_types: ddnsCfg.record_types || 'A',
+      domains: Array.isArray(ddnsCfg.domains)
+        ? ddnsCfg.domains
+        : String(ddnsCfg.domain || '').split(',').map(s => s.trim()).filter(Boolean),
+      record_types: ddnsCfg.record_types || 'both',
       proxied: Boolean(ddnsCfg.proxied),
       ttl: ddnsCfg.ttl || 1,
       zone_id: ddnsCfg.zone_id || '',
@@ -878,7 +881,7 @@ async function handleDdnsSyncAction({ env, sys, data }) {
 
 async function handleDdnsTestAction({ sys, data }) {
   const result = await testCloudflareDdnsConnection(sys, {
-    tokenOverride: data?.token ?? data?.cf_dns_token ?? '',
+    tokenOverride: data?.token ?? data?.cloudflare_token ?? data?.cf_dns_token ?? '',
     zoneIdOverride: data?.zone_id ?? data?.cf_dns_zone_id ?? ''
   });
   if (!result.ok) {
