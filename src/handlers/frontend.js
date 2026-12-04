@@ -1,4 +1,9 @@
-import { loadSettings } from '../utils/settings.js';
+import {
+  ADMIN_THEME_FOLLOW,
+  loadSettings,
+  normalizeAdminTheme,
+  normalizeGithubTreeThemeUrl
+} from '../utils/settings.js';
 import {
   DEFAULT_SITE_TITLE,
   THEME_ASSET_CACHE_TTL_SECONDS,
@@ -180,30 +185,96 @@ function getContentType(path) {
 }
 
 function normalizeThemeUrl(value) {
-  const raw = String(value || '').trim();
-  if (!raw) return '';
+  return normalizeGithubTreeThemeUrl(value);
+}
+
+export function resolveExternalAdminThemeUrl(settings = {}) {
+  const adminTheme = normalizeAdminTheme(settings?.admin_theme);
+  if (adminTheme === 'builtin' || adminTheme === 'emerald-light') {
+    return '';
+  }
+  if (adminTheme === ADMIN_THEME_FOLLOW) {
+    return normalizeThemeUrl(settings?.theme_url);
+  }
+  return normalizeThemeUrl(adminTheme);
+}
+
+function buildEmptyAdminCssResponse(comment, extraHeaders = {}) {
+  return new Response(`/* ${comment} */\n`, {
+    status: 200,
+    headers: {
+      'Content-Type': 'text/css; charset=utf-8',
+      'X-Content-Type-Options': 'nosniff',
+      'Cache-Control': 'no-cache',
+      ...extraHeaders
+    }
+  });
+}
+
+export async function serveAdminThemeCss(request, env, settings = null) {
+  const effectiveSettings = settings || await loadSettings(env.DB);
+  const url = new URL(request.url);
+  const previewParam = url.searchParams.get('preview_url');
+
+  let targetThemeUrl = '';
+  let isPreview = false;
+  if (previewParam) {
+    const normalizedPreview = normalizeThemeUrl(previewParam);
+    if (!normalizedPreview) {
+      return buildEmptyAdminCssResponse('invalid preview theme url', { 'X-CFSM-Admin-Theme-Fallback': '1' });
+    }
+    const isAdminAuthed = await checkAuth(request, env, effectiveSettings) ||
+      await checkPreviewAuth(request, env, effectiveSettings);
+    if (!isAdminAuthed) {
+      return new Response('Admin theme preview requires admin login', {
+        status: 401,
+        headers: {
+          'Content-Type': 'text/plain;charset=UTF-8',
+          'X-Content-Type-Options': 'nosniff'
+        }
+      });
+    }
+    targetThemeUrl = normalizedPreview;
+    isPreview = true;
+  } else {
+    targetThemeUrl = resolveExternalAdminThemeUrl(effectiveSettings);
+  }
+
+  if (!targetThemeUrl) {
+    return buildEmptyAdminCssResponse('builtin admin theme');
+  }
+
+  const parsedTheme = parseThemeUrl(targetThemeUrl);
+  if (!parsedTheme) {
+    return buildEmptyAdminCssResponse('invalid external admin theme', { 'X-CFSM-Admin-Theme-Fallback': '1' });
+  }
 
   try {
-    const url = new URL(raw);
-    if (url.protocol !== 'https:' || url.hostname !== 'github.com') return '';
-    if (url.username || url.password || url.search || url.hash) return '';
+    const response = await fetchWithCache(
+      `${parsedTheme.rawBase}/admin.css`,
+      'text/css; charset=utf-8',
+      `${parsedTheme.cacheBase}/admin.css`,
+      getThemeWorkerCacheTtl(parsedTheme)
+    );
 
-    const parts = url.pathname.split('/').filter(Boolean);
-    const ref = parts[3];
-    if (
-      parts.length < 4 ||
-      parts[2] !== 'tree' ||
-      !/^[A-Za-z0-9._-]+$/.test(parts[0]) ||
-      !/^[A-Za-z0-9._-]+$/.test(parts[1]) ||
-      !/^[A-Za-z0-9._-]+$/.test(ref) ||
-      parts.some(part => part === '.' || part === '..' || /[%\\]/.test(part))
-    ) {
-      return '';
+    if (!response.ok) {
+      return buildEmptyAdminCssResponse('external admin.css not found; falling back to builtin admin theme', {
+        'X-CFSM-Admin-Theme-Fallback': '1'
+      });
     }
 
-    return `https://github.com/${parts.join('/')}`;
+    const cssText = await response.text();
+    const headers = new Headers({
+      'Content-Type': 'text/css; charset=utf-8',
+      'X-Content-Type-Options': 'nosniff',
+      'X-CFSM-Admin-Theme-External': '1',
+      'Cache-Control': isPreview ? 'no-store' : getThemeAssetBrowserCacheControl(parsedTheme)
+    });
+    return new Response(cssText, { status: 200, headers });
   } catch (_) {
-    return '';
+    return buildEmptyAdminCssResponse('failed to fetch external admin.css; falling back to builtin admin theme', {
+      'X-CFSM-Admin-Theme-Fallback': '1'
+    });
   }
 }
 
@@ -429,6 +500,25 @@ async function loadThemeIndex(themeUrl) {
 
 function buildHtmlResponse(html, settings, request, env = {}, previewThemeUrl = '') {
   const rendered = injectAppearanceSettings(html, settings, env);
+  let finalHtml = rendered.html;
+
+  try {
+    const reqUrl = new URL(request.url);
+    const isAdminRoute = shouldUseBuiltinFrontend(reqUrl.pathname);
+    const isEmergencyBypass = reqUrl.searchParams.get('adminTheme') === 'builtin';
+    if (isAdminRoute && !isEmergencyBypass) {
+      const externalAdminUrl = resolveExternalAdminThemeUrl(settings);
+      if (externalAdminUrl) {
+        const parsed = parseThemeUrl(externalAdminUrl);
+        const versionTag = parsed?.ref ? parsed.ref.slice(0, 12) : 'custom';
+        const linkTag = `<link id="cfsm-external-admin-theme" rel="stylesheet" href="/admin/theme.css?v=${encodeURIComponent(versionTag)}">`;
+        finalHtml = insertBeforeHeadClose(finalHtml, linkTag);
+      }
+    }
+  } catch (_) {
+    // ignore malformed URL
+  }
+
   const headers = new Headers({
     'Content-Type': 'text/html;charset=UTF-8',
     'X-Content-Type-Options': 'nosniff',
@@ -442,7 +532,7 @@ function buildHtmlResponse(html, settings, request, env = {}, previewThemeUrl = 
     headers.append('Set-Cookie', buildClearPreviewCookie(request));
   }
 
-  return new Response(rendered.html, { headers });
+  return new Response(finalHtml, { headers });
 }
 
 function buildThemeIndexErrorResponse() {
