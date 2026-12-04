@@ -194,3 +194,105 @@ export const setMikusThemeClass = (enabled) => {
 export const applyMikusThemeOptions = (options) => {
   setMikusThemeClass(isMikusThemeEnabled(options))
 }
+
+export const ADMIN_THEME_BUILTIN = 'builtin'
+export const ADMIN_THEME_EMERALD_LIGHT = 'emerald-light'
+export const ADMIN_THEME_FOLLOW = 'follow'
+
+const EXTERNAL_ADMIN_THEME_LINK_ID = 'cfsm-external-admin-theme'
+const ADMIN_THEME_CLASS_EMERALD = 'admin-theme-emerald-light'
+const ADMIN_THEME_CLASS_EXTERNAL = 'admin-theme-external'
+
+let activeAdminThemeState = {
+  adminTheme: ADMIN_THEME_BUILTIN,
+  externalCssActive: false
+}
+
+export const isAdminThemeBypassRequested = (loc = typeof window !== 'undefined' ? window.location : null) => {
+  if (!loc) return false
+  try {
+    const searchParams = new URLSearchParams(loc.search || '')
+    if (searchParams.get('adminTheme') === ADMIN_THEME_BUILTIN) return true
+    const hash = String(loc.hash || '')
+    const queryIdx = hash.indexOf('?')
+    if (queryIdx >= 0) {
+      const hashParams = new URLSearchParams(hash.slice(queryIdx + 1))
+      if (hashParams.get('adminTheme') === ADMIN_THEME_BUILTIN) return true
+    }
+  } catch (_) {}
+  return false
+}
+
+export const setCurrentAdminThemeState = (adminTheme, externalCssActive = false) => {
+  activeAdminThemeState = {
+    adminTheme: String(adminTheme || ADMIN_THEME_BUILTIN).trim() || ADMIN_THEME_BUILTIN,
+    externalCssActive: Boolean(externalCssActive)
+  }
+}
+
+export const getCurrentAdminThemeState = () => ({ ...activeAdminThemeState })
+
+const removeExternalAdminThemeLink = () => {
+  if (typeof document === 'undefined') return
+  document.getElementById(EXTERNAL_ADMIN_THEME_LINK_ID)?.remove()
+}
+
+const ensureExternalAdminThemeLink = (cacheBust = '') => {
+  if (typeof document === 'undefined' || !document.head) return
+  const href = cacheBust ? `/admin/theme.css?v=${encodeURIComponent(String(cacheBust))}` : '/admin/theme.css'
+  let link = document.getElementById(EXTERNAL_ADMIN_THEME_LINK_ID)
+  if (!link) {
+    link = document.createElement('link')
+    link.id = EXTERNAL_ADMIN_THEME_LINK_ID
+    link.rel = 'stylesheet'
+    link.href = href
+    document.head.appendChild(link)
+  } else if (cacheBust) {
+    link.setAttribute('href', href)
+  }
+}
+
+export const applyAdminTheme = (adminTheme, {
+  isAdminRoute = false,
+  externalCssActive = false,
+  cacheBust = '',
+  location = typeof window !== 'undefined' ? window.location : null
+} = {}) => {
+  if (typeof document === 'undefined' || !document.body) return ADMIN_THEME_BUILTIN
+
+  if (!isAdminRoute || isAdminThemeBypassRequested(location)) {
+    document.body.classList.remove(ADMIN_THEME_CLASS_EMERALD, ADMIN_THEME_CLASS_EXTERNAL)
+    removeExternalAdminThemeLink()
+    return ADMIN_THEME_BUILTIN
+  }
+
+  const normalized = String(adminTheme || ADMIN_THEME_BUILTIN).trim() || ADMIN_THEME_BUILTIN
+
+  if (normalized === ADMIN_THEME_EMERALD_LIGHT) {
+    document.body.classList.add(ADMIN_THEME_CLASS_EMERALD)
+    document.body.classList.remove(ADMIN_THEME_CLASS_EXTERNAL)
+    removeExternalAdminThemeLink()
+    return ADMIN_THEME_EMERALD_LIGHT
+  }
+
+  if (normalized === ADMIN_THEME_BUILTIN) {
+    document.body.classList.remove(ADMIN_THEME_CLASS_EMERALD, ADMIN_THEME_CLASS_EXTERNAL)
+    removeExternalAdminThemeLink()
+    return ADMIN_THEME_BUILTIN
+  }
+
+  // 'follow', 'external', or explicit GitHub tree URL
+  document.body.classList.remove(ADMIN_THEME_CLASS_EMERALD)
+  const shouldLoadCss = Boolean(externalCssActive) ||
+    normalized === 'external' ||
+    normalized.startsWith('https://github.com/')
+  if (shouldLoadCss) {
+    document.body.classList.add(ADMIN_THEME_CLASS_EXTERNAL)
+    ensureExternalAdminThemeLink(cacheBust)
+    return normalized
+  }
+
+  document.body.classList.remove(ADMIN_THEME_CLASS_EXTERNAL)
+  removeExternalAdminThemeLink()
+  return ADMIN_THEME_BUILTIN
+}

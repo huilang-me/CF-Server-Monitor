@@ -10,11 +10,11 @@ import {
   handleOAuthRequest,
   isOAuthRoute
 } from './handlers/oauth.js';
-import { serveFrontend } from './handlers/frontend.js';
+import { resolveExternalAdminThemeUrl, serveAdminThemeCss, serveFrontend } from './handlers/frontend.js';
 import { handleUpdate, handleWebSocketUpgrade, handleUpdateWebSocketUpgrade } from './handlers/update.js';
 import { handleServerAPI, handleServersAPI } from './handlers/dashboard.js';
 import { handleTheme } from './handlers/theme.js';
-import { isValidThemeOptions, loadSettings, loadSiteSettings, loadAppearanceOptions, normalizeFrontendWsTimeoutMinutes, normalizeLongHistoryPoints, saveThemeOptions, setDebug, debug } from './utils/settings.js';
+import { isValidThemeOptions, loadSettings, loadSiteSettings, loadAppearanceOptions, normalizeAdminTheme, normalizeFrontendWsTimeoutMinutes, normalizeLongHistoryPoints, saveThemeOptions, setDebug, debug } from './utils/settings.js';
 import { omitNullLossProbeFields } from './handlers/dashboard.js';
 import { checkAuth, hasAppPasswordAccess, simpleAuthResponse } from './middleware/auth.js';
 import { getServerDetail, getMetricsHistoryCache, setMetricsHistoryCache, getCacheDuration } from './utils/cache.js';
@@ -231,6 +231,11 @@ export default {
       return Response.redirect(target.toString(), 302);
     }
 
+    if (method === 'GET' && path === '/admin/theme.css') {
+      const cssResponse = await serveAdminThemeCss(request, env, await loadSettings(env.DB));
+      return applyCors(cssResponse, request, corsAllowedOrigins);
+    }
+
     if (method === 'GET' && path.startsWith('/assets/')) {
       try {
         const themeAssetResponse = await serveFrontend(request, env, await loadSettings(env.DB));
@@ -348,6 +353,12 @@ export default {
         const isLoggedIn = await checkAuth(request, env, sys);
         const remoteVersion = isLoggedIn ? await getRemoteVersion() : null;
 
+        const normalizedAdminTheme = normalizeAdminTheme(appearanceOptions.admin_theme);
+        const externalAdminCssUrl = resolveExternalAdminThemeUrl({ ...sys, ...appearanceOptions });
+        const publicAdminTheme = isLoggedIn
+          ? normalizedAdminTheme
+          : (['builtin', 'emerald-light', 'follow'].includes(normalizedAdminTheme) ? normalizedAdminTheme : 'external');
+
         return createSuccessResponse({
           version: CURRENT_VERSION,
           ...(isLoggedIn ? {
@@ -371,6 +382,8 @@ export default {
           display_mode: appearanceOptions.display_mode || 'bar',
           preferred_theme: appearanceOptions.preferred_theme || 'auto',
           default_language: appearanceOptions.default_language || 'auto',
+          admin_theme: publicAdminTheme,
+          admin_theme_css_active: Boolean(externalAdminCssUrl),
           theme_options: appearanceOptions.theme_options || {},
           verified: verified,
           turnstile_verified: turnstileVerified,

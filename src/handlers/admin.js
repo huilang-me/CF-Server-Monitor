@@ -1,7 +1,7 @@
 import { buildAuthCookie, buildClearAuthCookie, buildUaCookie, buildClearUaCookie, checkAuth, simpleAuthResponse, validateCredentials, generateToken, hasAppPasswordAccess } from '../middleware/auth.js';
 import { getLatestMetricsForAllServers } from '../database/schema.js';
 import { getAllServers, clearServersListCache } from '../utils/cache.js';
-import { clearAppearanceSettingsCache, isValidThemeOptions, isWssReportConfigured, isWssReportEnabled, normalizeBooleanSetting, normalizeDefaultLanguage, normalizeDisplayMode, normalizeExpireNotificationTime, normalizeExpireReminder, normalizeFrontendWsTimeoutMinutes, normalizeLongHistoryPoints, normalizeNotificationLanguage, normalizeNotificationTemplate, normalizeNotificationTimezone, normalizeNotificationWebhookBody, normalizeNotificationWebhookFormat, normalizeNotificationWebhookHeaders, normalizeNotificationWebhookMethod, normalizePreferredTheme, normalizeResourceAlertRules, normalizeTgNotify, normalizeWssReportHours, saveSiteOptions, saveAppearanceOptions, saveThemeOptions, validateAppPassword, validateUserAgent, SITE_FIELDS, APPEARANCE_FIELDS, IMPORTABLE_SITE_FIELDS, IMPORTABLE_APPEARANCE_FIELDS, loadSiteSettings, loadAppearanceOptions } from '../utils/settings.js';
+import { clearAppearanceSettingsCache, isValidThemeOptions, isWssReportConfigured, isWssReportEnabled, normalizeAdminTheme, normalizeBooleanSetting, normalizeDefaultLanguage, normalizeDisplayMode, normalizeExpireNotificationTime, normalizeExpireReminder, normalizeFrontendWsTimeoutMinutes, normalizeLongHistoryPoints, normalizeNotificationLanguage, normalizeNotificationTemplate, normalizeNotificationTimezone, normalizeNotificationWebhookBody, normalizeNotificationWebhookFormat, normalizeNotificationWebhookHeaders, normalizeNotificationWebhookMethod, normalizePreferredTheme, normalizeResourceAlertRules, normalizeTgNotify, normalizeWssReportHours, saveSiteOptions, saveAppearanceOptions, saveThemeOptions, validateAdminTheme, validateAppPassword, validateUserAgent, SITE_FIELDS, APPEARANCE_FIELDS, IMPORTABLE_SITE_FIELDS, IMPORTABLE_APPEARANCE_FIELDS, loadSiteSettings, loadAppearanceOptions } from '../utils/settings.js';
 import { mergeMetricsIntoServer } from '../utils/metrics.js';
 import { normalizePctOrNull } from '../utils/traffic.js';
 import { verifyTurnstileToken, hashPassword } from '../utils/common.js';
@@ -848,6 +848,20 @@ async function handleDdnsTestAction({ sys, data }) {
   });
 }
 
+async function handleSaveAdminThemeAction({ env, data }) {
+  const rawValue = data?.admin_theme ?? data?.settings?.admin_theme;
+  const validated = validateAdminTheme(rawValue);
+  if (validated === null) {
+    return createBadRequestResponse('invalidAdminTheme');
+  }
+  await saveAppearanceOptions(env.DB, { admin_theme: validated });
+  return createSuccessResponse({
+    success: true,
+    admin_theme: validated,
+    message: 'themeApplied'
+  });
+}
+
 const AUTHENTICATED_ADMIN_ACTION_HANDLERS = {
   passkey_list: handlePasskeyAction,
   passkey_register_options: handlePasskeyAction,
@@ -864,6 +878,7 @@ const AUTHENTICATED_ADMIN_ACTION_HANDLERS = {
   get_settings: handleGetSettingsAction,
   start_theme_preview: handleStartThemePreviewAction,
   save_theme_options: handleSaveThemeOptionsAction,
+  save_admin_theme: handleSaveAdminThemeAction,
   list: handleListAction,
   d1_usage: handleD1UsageAction,
   send_test_notification: handleSendTestNotificationAction
@@ -907,6 +922,16 @@ async function applyImportedSettings({ env, sys, settings }) {
   if (appearance.picked.theme_options !== undefined && !isValidThemeOptions(appearance.picked.theme_options)) {
     delete appearance.picked.theme_options;
     appearance.ignoredFields.push('theme_options');
+  }
+
+  if (appearance.picked.admin_theme !== undefined) {
+    const validatedAdminTheme = validateAdminTheme(appearance.picked.admin_theme);
+    if (validatedAdminTheme === null) {
+      delete appearance.picked.admin_theme;
+      appearance.ignoredFields.push('admin_theme');
+    } else {
+      appearance.picked.admin_theme = validatedAdminTheme;
+    }
   }
 
   // 主题地址必须是合法的 GitHub tree 地址，非法值直接丢弃，避免写进库里再被前端忽略。
@@ -1071,6 +1096,12 @@ export async function handleAdminAPI(request, env, sys, loadFullSettings = null,
               appearanceOptions[field] = normalizePreferredTheme(value);
             } else if (field === 'default_language') {
               appearanceOptions[field] = normalizeDefaultLanguage(value);
+            } else if (field === 'admin_theme') {
+              const validatedAdminTheme = validateAdminTheme(value);
+              if (validatedAdminTheme === null) {
+                return createBadRequestResponse('invalidAdminTheme');
+              }
+              appearanceOptions[field] = validatedAdminTheme;
             } else if (field === 'theme_options') {
               if (!isValidThemeOptions(value)) {
                 return createBadRequestResponse('invalidThemeOptionsFormat');
@@ -1080,6 +1111,10 @@ export async function handleAdminAPI(request, env, sys, loadFullSettings = null,
               appearanceOptions[field] = value;
             }
           }
+        }
+        if (appearanceOptions.admin_theme === undefined) {
+          const existingAppearance = await loadAppearanceOptions(env.DB);
+          appearanceOptions.admin_theme = normalizeAdminTheme(existingAppearance?.admin_theme);
         }
         await env.DB.prepare(
           'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value'

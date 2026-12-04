@@ -188,8 +188,10 @@
           :active-tab="activeTab"
           :selected-api-index="selectedApiIndex"
           :current-theme-url="settings.theme_url"
+          :current-admin-theme="settings.admin_theme"
           :settings="settings"
-          @theme-applied="settings.theme_url = $event"
+          @theme-applied="handleVisitorThemeApplied"
+          @admin-theme-applied="handleAdminThemeApplied"
           @theme-options-applied="handleThemeOptionsApplied"
           @alert-message="alertMessage = $event"
         />
@@ -651,7 +653,7 @@ import {
 import { normalizeLanguagePreference, normalizeNotificationLanguagePreference, t, useTranslation } from '../../utils/i18n'
 import { PING_NODE_FIELDS, validatePingNode } from '../../utils/pingNode.js'
 import { normalizeDisplayMode, resolveDisplayMode } from '../../utils/displayMode.js'
-import { applyMikusThemeOptions } from '../../utils/themeOptions.js'
+import { applyAdminTheme, applyMikusThemeOptions, setCurrentAdminThemeState } from '../../utils/themeOptions.js'
 import { FRONTEND_WS_TIMEOUT_MINUTES_MAX, HISTORY, STORAGE } from '../../utils/constants.js'
 import { usePasswordVisibility } from '../../composables/usePasswordVisibility'
 import { useTurnstile } from './composables/useTurnstile'
@@ -1052,6 +1054,7 @@ const settings = ref({
   custom_cm_name: '移动',
   custom_bd_name: 'BGP',
   theme_url: '',
+  admin_theme: 'builtin',
   csp_static: '',
   csp_api: '',
   ua: 'cfsm',
@@ -1620,12 +1623,14 @@ const loadSettings = async () => {
         custom_bd_name: settingsData.custom_bd_name || 'BGP',
         node_1_name: settingsData.node_1_name || 'Node 1', node_2_name: settingsData.node_2_name || 'Node 2', node_3_name: settingsData.node_3_name || 'Node 3', node_4_name: settingsData.node_4_name || 'Node 4',
         theme_url: settingsData.theme_url || '',
+        admin_theme: settingsData.admin_theme || 'builtin',
         csp_static: settingsData.csp_static || '',
         csp_api: settingsData.csp_api || '',
         ua: settingsData.ua || 'cfsm',
         app_password: settingsData.app_password || ''
       }
       applyMikusThemeOptions(settingsData.theme_options)
+      syncLiveAdminTheme(settings.value.admin_theme, settings.value.theme_url)
       changeAdminPassword.value = !settings.value.password_configured || !String(settings.value.username || '').trim()
       apiSecret.value = data.api_secret || ''
       // 只有已保存到服务端的自动发现开关才提供复制安装命令，避免复制出当前并未生效的命令
@@ -1634,6 +1639,31 @@ const loadSettings = async () => {
   } catch (e) {
     console.error('[ERROR] Load settings failed:', e)
   }
+}
+
+const syncLiveAdminTheme = (adminTheme, visitorThemeUrl = '', bustCache = false) => {
+  const normalized = String(adminTheme || 'builtin').trim() || 'builtin'
+  const externalCssActive = normalized === 'follow'
+    ? Boolean(String(visitorThemeUrl || '').trim())
+    : normalized.startsWith('https://github.com/')
+  setCurrentAdminThemeState(normalized, externalCssActive)
+  applyAdminTheme(normalized, {
+    isAdminRoute: true,
+    externalCssActive,
+    cacheBust: bustCache ? String(Date.now()) : ''
+  })
+}
+
+const handleVisitorThemeApplied = (themeUrl) => {
+  settings.value.theme_url = themeUrl
+  if (settings.value.admin_theme === 'follow') {
+    syncLiveAdminTheme('follow', themeUrl, true)
+  }
+}
+
+const handleAdminThemeApplied = (adminTheme) => {
+  settings.value.admin_theme = adminTheme || 'builtin'
+  syncLiveAdminTheme(settings.value.admin_theme, settings.value.theme_url, true)
 }
 
 const handleThemeOptionsApplied = (themeOptions) => {
@@ -1772,6 +1802,7 @@ const saveSettings = async () => {
       display_mode: normalizeDisplayMode(settings.value.display_mode),
       preferred_theme: normalizePreferredThemeSetting(settings.value.preferred_theme),
       default_language: normalizeDefaultLanguageSetting(settings.value.default_language),
+      admin_theme: settings.value.admin_theme || 'builtin',
       appearance_options: {
         theme_options: themeOptionsResult.value
       },

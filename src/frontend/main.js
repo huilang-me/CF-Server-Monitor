@@ -10,7 +10,7 @@ import { http, DEFAULT_REQUEST_TIMEOUT_MS } from './utils/http'
 import { initConfig, hasMultipleApiBases } from './utils/config'
 import { LAST_AGENT_VERSION, LAST_WORKERS_VERSION, VERSION, normalizeLiveSocketTimeoutMinutes } from './utils/api'
 import { resolveDisplayMode } from './utils/displayMode'
-import { applyCustomColors, getMikusAssetUrl, isMikusThemeEnabled, normalizeThemeOptions, setMikusThemeClass } from './utils/themeOptions'
+import { applyAdminTheme, applyCustomColors, getCurrentAdminThemeState, getMikusAssetUrl, isMikusThemeEnabled, normalizeThemeOptions, setCurrentAdminThemeState, setMikusThemeClass } from './utils/themeOptions'
 import { applyDefaultTheme } from './composables/useTheme'
 import {
   clearTurnstileToken,
@@ -97,6 +97,8 @@ async function fetchConfig() {
         last_workers_version: '',
         last_agent_version: '',
         frontend_ws_timeout_minutes: 0,
+        admin_theme: 'builtin',
+        admin_theme_css_active: false,
         theme_options: {},
         verified: false
       }
@@ -115,6 +117,8 @@ async function fetchConfig() {
         last_workers_version: '',
         last_agent_version: '',
         frontend_ws_timeout_minutes: 0,
+        admin_theme: 'builtin',
+        admin_theme_css_active: false,
         theme_options: {},
         verified: false
       }
@@ -134,6 +138,8 @@ async function fetchConfig() {
     const preferredTheme = ['dark', 'light', 'auto'].includes(String(data.preferred_theme || '').toLowerCase()) ? String(data.preferred_theme).toLowerCase() : 'auto'
     const defaultLanguage = normalizeLanguagePreference(data.default_language)
     const themeOptions = normalizeThemeOptions(data.theme_options)
+    const adminTheme = String(data.admin_theme || 'builtin').trim() || 'builtin'
+    const adminThemeCssActive = data.admin_theme_css_active === true
     const frontendWsTimeoutMinutes = normalizeLiveSocketTimeoutMinutes(data.frontend_ws_timeout_minutes)
 
     if (version) {
@@ -165,6 +171,8 @@ async function fetchConfig() {
       preferred_theme: preferredTheme,
       default_language: defaultLanguage,
       frontend_ws_timeout_minutes: frontendWsTimeoutMinutes,
+      admin_theme: adminTheme,
+      admin_theme_css_active: adminThemeCssActive,
       theme_options: themeOptions
     }
   } catch (e) {
@@ -183,6 +191,8 @@ async function fetchConfig() {
     last_workers_version: '',
     last_agent_version: '',
     frontend_ws_timeout_minutes: 0,
+    admin_theme: 'builtin',
+    admin_theme_css_active: false,
     theme_options: {},
     verified: false
   }
@@ -353,6 +363,11 @@ async function initApp() {
   applyDefaultTheme(config?.preferred_theme)
   await applyDefaultLanguage(config?.default_language)
   applyStartupThemeOptions(config)
+  setCurrentAdminThemeState(config?.admin_theme || 'builtin', config?.admin_theme_css_active === true)
+  applyAdminTheme(config?.admin_theme || 'builtin', {
+    isAdminRoute: isAdmin,
+    externalCssActive: config?.admin_theme_css_active === true
+  })
 
   // 仅全局模式需要在启动时验证 Turnstile；登录模式在 Admin 页面的登录表单中验证
   if (config.turnstile_enabled) {
@@ -369,6 +384,14 @@ async function initApp() {
 
   const app = createApp(App)
   app.provide('appConfig', config || {})
+  router.afterEach((to) => {
+    const state = getCurrentAdminThemeState()
+    const isAdminRoute = to.name === 'Admin' || to.path === '/admin' || to.path.startsWith('/admin/')
+    applyAdminTheme(state.adminTheme, {
+      isAdminRoute,
+      externalCssActive: state.externalCssActive
+    })
+  })
   app.use(router)
   app.mount('#app').$nextTick(() => {
     if (!isAdmin && !config.is_public && !config.authorization) {
