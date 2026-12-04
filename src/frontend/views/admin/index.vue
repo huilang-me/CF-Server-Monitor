@@ -206,6 +206,7 @@
         v-model:edit-form="editForm"
         :current-server-name="currentServerName"
         :settings="settings"
+        :api-index="selectedApiIndex"
         @save="saveEdit"
         @close="closeEditModal"
         @toggle-auto-update="handleAutoUpdateToggle"
@@ -1032,6 +1033,11 @@ const settings = ref({
   turnstile_secret_key: '',
   cloudflare_account_id: '',
   cloudflare_token: '',
+  cf_dns_enabled: false,
+  cf_dns_token: '',
+  cf_dns_reuse_cf_token: false,
+  cf_dns_zone_id: '',
+  cf_dns_notify: true,
   jwt_secret: '',
   username: '',
   password_configured: false,
@@ -1075,7 +1081,7 @@ const toggleAdminPasswordChange = () => {
 }
 
 const { visibility: passwordVisible, toggle: togglePassword } = usePasswordVisibility([
-  'login', 'tgBotToken', 'tgChatId', 'notificationWebhookUrl', 'smtpPassword', 'turnstileSecret', 'cloudflareToken', 'jwtSecret', 'ua', 'appPassword', 'password', 'confirmPassword'
+  'login', 'tgBotToken', 'tgChatId', 'notificationWebhookUrl', 'smtpPassword', 'turnstileSecret', 'cloudflareToken', 'cfDnsToken', 'jwtSecret', 'ua', 'appPassword', 'password', 'confirmPassword'
 ])
 
 const {
@@ -1593,6 +1599,11 @@ const loadSettings = async () => {
         turnstile_secret_key: settingsData.turnstile_secret_key || '',
         cloudflare_account_id: settingsData.cloudflare_account_id || '',
         cloudflare_token: settingsData.cloudflare_token || '',
+        cf_dns_enabled: settingsData.cf_dns_enabled === 'true' || settingsData.cf_dns_enabled === true,
+        cf_dns_token: settingsData.cf_dns_token || '',
+        cf_dns_reuse_cf_token: settingsData.cf_dns_reuse_cf_token === 'true' || settingsData.cf_dns_reuse_cf_token === true,
+        cf_dns_zone_id: settingsData.cf_dns_zone_id || '',
+        cf_dns_notify: settingsData.cf_dns_notify === undefined ? true : (settingsData.cf_dns_notify === 'true' || settingsData.cf_dns_notify === true),
         jwt_secret: '',
         username: settingsData.username || '',
         password_configured: settingsData.password_configured === true,
@@ -1796,6 +1807,11 @@ const saveSettings = async () => {
       turnstile_secret_key: settings.value.turnstile_secret_key,
       cloudflare_account_id: settings.value.cloudflare_account_id,
       cloudflare_token: settings.value.cloudflare_token,
+      cf_dns_enabled: settings.value.cf_dns_enabled ? 'true' : 'false',
+      cf_dns_token: settings.value.cf_dns_token,
+      cf_dns_reuse_cf_token: settings.value.cf_dns_reuse_cf_token ? 'true' : 'false',
+      cf_dns_zone_id: settings.value.cf_dns_zone_id,
+      cf_dns_notify: settings.value.cf_dns_notify ? 'true' : 'false',
       username: settings.value.username,
       custom_ct: pingNodeValidation.values.custom_ct,
       custom_cu: pingNodeValidation.values.custom_cu,

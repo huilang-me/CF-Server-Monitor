@@ -95,8 +95,8 @@ test('Streamable HTTP MCP protocol lifecycle, scope-filtered tools/list, tools/c
   // 3. Scope-filtered tools/list and scope enforcement on tools/call
   const fullToolsRes = await mcpPost(fullToken, { jsonrpc: '2.0', id: 2, method: 'tools/list' });
   const readToolsRes = await mcpPost(readToken, { jsonrpc: '2.0', id: 3, method: 'tools/list' });
-  assert.equal(fullToolsRes.json.result.tools.length, 19);
-  assert.equal(readToolsRes.json.result.tools.length, 8);
+  assert.equal(fullToolsRes.json.result.tools.length, 22);
+  assert.equal(readToolsRes.json.result.tools.length, 9);
   assert.equal(readToolsRes.json.result.tools.some(t => t.name === 'cfsm_create_server'), false);
 
   const forbiddenToolCall = await mcpPost(readToken, {

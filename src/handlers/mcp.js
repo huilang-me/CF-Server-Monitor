@@ -15,6 +15,7 @@ import {
   ServiceError,
   batchDeleteServersForHarness,
   batchPatchServersForHarness,
+  configureDdnsForHarness,
   createServerForHarness,
   deleteServerForHarness,
   exportBackupForHarness,
@@ -24,6 +25,7 @@ import {
   getServerForHarness,
   getSettingsForHarness,
   importBackupForHarness,
+  listDdnsForHarness,
   listServersForHarness,
   listThemesForHarness,
   patchServerForHarness,
@@ -33,7 +35,8 @@ import {
   reorderServersForHarness,
   runClearHistoryForHarness,
   runDatabaseUpgradeForHarness,
-  sendTestNotificationForHarness
+  sendTestNotificationForHarness,
+  syncDdnsForHarness
 } from '../services/assetManager.js';
 
 const SUPPORTED_PROTOCOL_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
@@ -519,7 +522,49 @@ export const MCP_TOOLS = [
       properties: {
         limit: { type: 'integer', minimum: 1, maximum: 200, default: 50 },
         action: { type: 'string', description: 'Optional action filter (e.g. server.patch)' },
-        target_type: { type: 'string', description: 'Optional target_type filter (server, settings, backup, database)' }
+        target_type: { type: 'string', description: 'Optional target_type filter (server, settings, backup, database, ddns)' }
+      }
+    }
+  },
+  {
+    name: 'cfsm_list_ddns',
+    title: 'List Cloudflare DDNS Status & Rules',
+    description: 'Inspect global Cloudflare DDNS status and per-server DNS rules, live probe IPs vs synced IPs, drift status, and last sync results.',
+    requiresFullScope: false,
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
+    inputSchema: { type: 'object', properties: {} }
+  },
+  {
+    name: 'cfsm_configure_ddns',
+    title: 'Configure Server Cloudflare DDNS Rule',
+    description: 'Create or update per-server Cloudflare DDNS configuration (enabled, domain, A/AAAA/both record types, proxy, TTL, optional zone_id).',
+    requiresFullScope: true,
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+    inputSchema: {
+      type: 'object',
+      required: ['server_id'],
+      properties: {
+        server_id: { type: 'string', description: 'Target server UUID' },
+        enabled: { type: 'boolean', description: 'Enable or disable auto DDNS for this server' },
+        domain: { type: 'string', description: 'FQDN to update in Cloudflare DNS (e.g. node1.example.com)' },
+        record_types: { type: 'string', enum: ['A', 'AAAA', 'both'], default: 'A' },
+        proxied: { type: 'boolean', default: false },
+        ttl: { type: 'integer', default: 1, description: '1 for Auto, or 60-86400 seconds' },
+        zone_id: { type: 'string', description: 'Optional explicit Cloudflare Zone ID override' }
+      }
+    }
+  },
+  {
+    name: 'cfsm_sync_ddns',
+    title: 'Trigger Manual Cloudflare DDNS Sync',
+    description: 'Manually synchronize Cloudflare DNS A/AAAA records for a single server or all enabled servers, writing #CFSM manual update comments.',
+    requiresFullScope: true,
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
+    inputSchema: {
+      type: 'object',
+      properties: {
+        server_id: { type: 'string', description: 'Optional server UUID; omit to sync all enabled DDNS servers' },
+        force: { type: 'boolean', default: true, description: 'Force update even if Cloudflare IP already matches' }
       }
     }
   }
@@ -666,6 +711,14 @@ async function executeMcpTool(name, args = {}, { env, ctx, principal, request })
       throw new ServiceError('invalid_operation', 'operation must be "upgrade_db" or "clear_history"', 400);
     case 'cfsm_list_audit_logs':
       return await queryAuditLogsForHarness(env, principal, args);
+    case 'cfsm_list_ddns':
+      return await listDdnsForHarness(env, principal);
+    case 'cfsm_configure_ddns': {
+      const { server_id, ...patch } = args;
+      return await configureDdnsForHarness(env, principal, server_id, patch);
+    }
+    case 'cfsm_sync_ddns':
+      return await syncDdnsForHarness(env, principal, args);
     default:
       throw new ServiceError('unknown_tool', `Unknown MCP tool: "${name}"`, 404);
   }

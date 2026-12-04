@@ -77,6 +77,7 @@ import {
   buildAssetMetaStatement,
   createEmptyAssetMeta,
   deleteAssetMeta,
+  deleteServerDdnsConfig,
   ensureHarnessTables,
   exportAllAssetMeta,
   getAssetMeta,
@@ -86,8 +87,14 @@ import {
   listAuditLogs,
   mergeAndValidateAssetMeta,
   recordAuditLog,
-  upsertAssetMeta
+  upsertAssetMeta,
+  upsertServerDdnsConfig
 } from './harnessStorage.js';
+import {
+  listDdnsOverview,
+  syncDdnsTargets,
+  testCloudflareDdnsConnection
+} from './ddnsService.js';
 
 export class ServiceError extends Error {
   constructor(code, message, status = 400) {
@@ -101,7 +108,7 @@ export class ServiceError extends Error {
 const ONLINE_THRESHOLD_MS = 300000;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const PING_NODE_FIELDS = ['custom_ct', 'custom_cu', 'custom_cm', 'custom_bd', 'node_1', 'node_2', 'node_3', 'node_4'];
-const SECRET_SETTING_FIELDS = ['tg_bot_token', 'cloudflare_token', 'turnstile_secret_key', 'app_password'];
+const SECRET_SETTING_FIELDS = ['tg_bot_token', 'cloudflare_token', 'cf_dns_token', 'turnstile_secret_key', 'app_password'];
 const CREDENTIAL_FIELDS = ['username', 'password', 'jwt_secret'];
 const ALLOWED_HISTORY_HOURS = [0.167, 0.5, 1, 6, 12, 24, 48, 96, 168];
 
@@ -1164,6 +1171,9 @@ async function batchDeleteServerIdsInternal(db, ids) {
 
   await db.batch(statements);
   await deleteAssetMeta(db, ids);
+  for (const id of ids) {
+    await deleteServerDdnsConfig(db, id);
+  }
   clearServersListCache();
 }
 
@@ -2021,4 +2031,66 @@ export async function queryAuditLogsForHarness(env, principal, filters = {}) {
     count: logs.length,
     logs
   };
+}
+
+export async function listDdnsForHarness(env, principal) {
+  assertReadPermission(principal);
+  return await listDdnsOverview(env);
+}
+
+export async function configureDdnsForHarness(env, principal, serverId, payload = {}) {
+  assertMutatePermission(principal);
+  if (!isValidUUID(serverId)) {
+    throw new ServiceError('invalid_server_id', 'Invalid server UUID', 400);
+  }
+  const existing = await getServerDetail(env.DB, serverId, true);
+  if (!existing) {
+    throw new ServiceError('server_not_found', `Server ${serverId} not found`, 404);
+  }
+  const saved = await upsertServerDdnsConfig(env.DB, serverId, payload);
+  if (!saved.ok) {
+    throw new ServiceError(saved.error || 'invalid_ddns_config', `Invalid DDNS configuration: ${saved.error}`, 400);
+  }
+  await auditMutation(env.DB, principal, {
+    action: 'ddns.configure',
+    targetType: 'ddns',
+    targetId: serverId,
+    summary: `Configured DDNS for ${existing.name || serverId}: ${saved.config.enabled ? 'enabled' : 'disabled'} ${saved.config.domain || '(none)'}`
+  });
+  return {
+    server_id: serverId,
+    server_name: existing.name || '',
+    config: saved.config
+  };
+}
+
+export async function syncDdnsForHarness(env, principal, { server_id = '', force = true } = {}) {
+  assertMutatePermission(principal);
+  const id = String(server_id || '').trim();
+  if (id && !isValidUUID(id)) {
+    throw new ServiceError('invalid_server_id', 'Invalid server UUID', 400);
+  }
+  const result = await syncDdnsTargets(env, {
+    serverId: id,
+    trigger: 'manual',
+    force: force !== false,
+    actor: principal
+  });
+  if (result.error === 'serverNotFound') {
+    throw new ServiceError('server_not_found', `Server ${id} not found`, 404);
+  }
+  return result;
+}
+
+export async function testDdnsForHarness(env, principal, overrides = {}) {
+  assertMutatePermission(principal);
+  const siteSettings = await loadSiteSettings(env.DB);
+  const result = await testCloudflareDdnsConnection(siteSettings, {
+    tokenOverride: overrides.cf_dns_token || overrides.token || '',
+    zoneIdOverride: overrides.cf_dns_zone_id || overrides.zone_id || ''
+  });
+  if (!result.ok) {
+    throw new ServiceError(result.error || 'ddns_test_failed', result.message || 'Cloudflare DNS test failed', 400);
+  }
+  return result;
 }

@@ -360,6 +360,38 @@ export function buildOpenApiSpec(origin = 'https://localhost:8787') {
           ],
           responses: { '200': { description: 'Audit logs' } }
         }
+      },
+      '/api/v1/ddns': {
+        get: {
+          operationId: 'listDdns',
+          summary: 'List Cloudflare DDNS global status and per-server DNS rules/drift',
+          responses: { '200': { description: 'DDNS overview' } }
+        }
+      },
+      '/api/v1/servers/{id}/ddns': {
+        put: {
+          operationId: 'configureServerDdns',
+          summary: 'Create or update per-server Cloudflare DDNS rule',
+          parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+          requestBody: { required: true, content: { 'application/json': { schema: { type: 'object' } } } },
+          responses: { '200': { description: 'Updated DDNS rule' } }
+        }
+      },
+      '/api/v1/ddns/sync': {
+        post: {
+          operationId: 'syncDdns',
+          summary: 'Manually trigger Cloudflare DDNS sync for one or all enabled servers',
+          requestBody: { required: false, content: { 'application/json': { schema: { type: 'object' } } } },
+          responses: { '200': { description: 'DDNS sync results' } }
+        }
+      },
+      '/api/v1/ddns/test': {
+        post: {
+          operationId: 'testDdnsConnection',
+          summary: 'Verify Cloudflare DNS API Token permissions and accessible zones',
+          requestBody: { required: false, content: { 'application/json': { schema: { type: 'object' } } } },
+          responses: { '200': { description: 'Accessible Cloudflare zones' } }
+        }
       }
     }
   };

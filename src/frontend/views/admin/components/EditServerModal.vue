@@ -263,6 +263,7 @@
         </div>
       </div>
       <ServerAssetMetaSection ref="assetMetaSectionRef" v-model="editForm.asset_meta" :trans="trans" />
+      <ServerDdnsSection :trans="trans" :show="show" :server-id="editForm.id" :api-index="apiIndex" />
 
       <div class="modal-footer flex-justify-between">
         <button @click="$emit('save')" class="btn btn-primary" :disabled="hasPingNodeErrors || hasAssetMetaError">{{ trans.save }}</button>
@@ -276,6 +277,7 @@
 import { computed, ref, watch } from 'vue'
 import HelpTooltip from '../../../components/HelpTooltip.vue'
 import ServerAssetMetaSection from './ServerAssetMetaSection.vue'
+import ServerDdnsSection from './ServerDdnsSection.vue'
 import { PING_NODE_FIELDS, validatePingNode } from '../../../utils/pingNode.js'
 import { currentLang } from '../../../utils/i18n.js'
 import { BILLING_CYCLES, CURRENCY_OPTIONS, getLocalizedOptionField, normalizePrice, renewExpireDateIfNeeded } from '../../../utils/server.js'
@@ -286,7 +288,8 @@ const props = defineProps({
   trans: { type: Object, required: true },
   show: { type: Boolean, default: false },
   currentServerName: { type: String, default: '' },
-  settings: { type: Object, required: true }
+  settings: { type: Object, required: true },
+  apiIndex: { type: Number, default: 0 }
 })
 
 const pingNodeErrorMessage = computed(() => (

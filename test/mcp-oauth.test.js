@@ -308,7 +308,7 @@ test('Full Gemini-style OAuth 2.1 PKCE flow: DCR -> Authorize -> Token -> MCP ->
   }), env, ctx);
   assert.equal(toolsRes.status, 200);
   const toolsJson = await toolsRes.json();
-  assert.equal(toolsJson.result.tools.length, 8);
+  assert.equal(toolsJson.result.tools.length, 9);
   assert.equal(toolsJson.result.tools.some(t => t.name === 'cfsm_create_server'), false);
 
   // 13. Manual static API token cannot be abused as refresh_token
@@ -473,5 +473,5 @@ test('Confidential OAuth client (client_secret_basic) requires matching client_s
   }), env, ctx);
   assert.equal(toolsRes.status, 200);
   const toolsJson = await toolsRes.json();
-  assert.equal(toolsJson.result.tools.length, 19);
+  assert.equal(toolsJson.result.tools.length, 22);
 });

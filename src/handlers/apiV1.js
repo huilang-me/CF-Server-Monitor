@@ -5,6 +5,7 @@ import {
   ServiceError,
   batchDeleteServersForHarness,
   batchPatchServersForHarness,
+  configureDdnsForHarness,
   createServerForHarness,
   deleteServerForHarness,
   exportBackupForHarness,
@@ -14,6 +15,7 @@ import {
   getServerForHarness,
   getSettingsForHarness,
   importBackupForHarness,
+  listDdnsForHarness,
   listServersForHarness,
   listThemesForHarness,
   patchServerForHarness,
@@ -23,7 +25,9 @@ import {
   reorderServersForHarness,
   runClearHistoryForHarness,
   runDatabaseUpgradeForHarness,
-  sendTestNotificationForHarness
+  sendTestNotificationForHarness,
+  syncDdnsForHarness,
+  testDdnsForHarness
 } from '../services/assetManager.js';
 
 const MAX_API_JSON_BYTES = 2 * 1024 * 1024;
@@ -161,6 +165,16 @@ export async function handleApiV1Request(request, env, sys = null, ctx = null) {
       return okResponse(data);
     }
 
+    // /api/v1/servers/:id/ddns
+    const serverDdnsMatch = subPath.match(/^\/servers\/([^/]+)\/ddns$/);
+    if (serverDdnsMatch) {
+      if (method !== 'PUT' && method !== 'PATCH') return errResponse('method_not_allowed', 'Use PUT or PATCH', 405);
+      const id = decodeURIComponent(serverDdnsMatch[1]);
+      const body = await readOptionalJsonBody(request);
+      const data = await configureDdnsForHarness(env, principal, id, body);
+      return okResponse(data);
+    }
+
     // /api/v1/servers/:id/agent-command
     const agentCmdMatch = subPath.match(/^\/servers\/([^/]+)\/agent-command$/);
     if (agentCmdMatch) {
@@ -281,6 +295,29 @@ export async function handleApiV1Request(request, env, sys = null, ctx = null) {
       const body = await readOptionalJsonBody(request, { allowEmpty: true });
       const confirm = body.confirm !== undefined ? body.confirm : url.searchParams.get('confirm');
       const data = await runClearHistoryForHarness(env, principal, { confirm });
+      return okResponse(data);
+    }
+
+    // GET /api/v1/ddns
+    if (subPath === '/ddns') {
+      if (method !== 'GET') return errResponse('method_not_allowed', 'Use GET', 405);
+      const data = await listDdnsForHarness(env, principal);
+      return okResponse(data);
+    }
+
+    // POST /api/v1/ddns/sync
+    if (subPath === '/ddns/sync') {
+      if (method !== 'POST') return errResponse('method_not_allowed', 'Use POST', 405);
+      const body = await readOptionalJsonBody(request, { allowEmpty: true });
+      const data = await syncDdnsForHarness(env, principal, body);
+      return okResponse(data);
+    }
+
+    // POST /api/v1/ddns/test
+    if (subPath === '/ddns/test') {
+      if (method !== 'POST') return errResponse('method_not_allowed', 'Use POST', 405);
+      const body = await readOptionalJsonBody(request, { allowEmpty: true });
+      const data = await testDdnsForHarness(env, principal, body);
       return okResponse(data);
     }
 

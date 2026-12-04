@@ -29,7 +29,9 @@ function getDbState(db) {
       tokens: null,
       tokensLoadedAt: 0,
       assetMetaMap: null,
-      assetMetaLoadedAt: 0
+      assetMetaLoadedAt: 0,
+      ddnsMap: null,
+      ddnsLoadedAt: 0
     };
     dbStateMap.set(db, state);
   }
@@ -56,6 +58,15 @@ export function invalidateAssetMetaCache(db) {
   if (state) {
     state.assetMetaMap = null;
     state.assetMetaLoadedAt = 0;
+  }
+}
+
+export function invalidateDdnsCache(db) {
+  if (!db) return;
+  const state = dbStateMap.get(db);
+  if (state) {
+    state.ddnsMap = null;
+    state.ddnsLoadedAt = 0;
   }
 }
 
@@ -123,6 +134,24 @@ export async function ensureHarnessTables(db) {
         code_hash TEXT PRIMARY KEY,
         expires_at INTEGER NOT NULL,
         consumed_at INTEGER
+      )
+    `),
+    db.prepare(`
+      CREATE TABLE IF NOT EXISTS server_ddns_configs (
+        server_id TEXT PRIMARY KEY,
+        enabled INTEGER NOT NULL DEFAULT 0,
+        domain TEXT NOT NULL DEFAULT '',
+        record_types TEXT NOT NULL DEFAULT 'A',
+        proxied INTEGER NOT NULL DEFAULT 0,
+        ttl INTEGER NOT NULL DEFAULT 1,
+        zone_id TEXT NOT NULL DEFAULT '',
+        last_synced_ipv4 TEXT NOT NULL DEFAULT '',
+        last_synced_ipv6 TEXT NOT NULL DEFAULT '',
+        last_synced_at INTEGER NOT NULL DEFAULT 0,
+        last_trigger TEXT NOT NULL DEFAULT '',
+        last_status TEXT NOT NULL DEFAULT '',
+        last_error TEXT NOT NULL DEFAULT '',
+        updated_at INTEGER NOT NULL DEFAULT 0
       )
     `)
   ];
@@ -769,5 +798,251 @@ export async function listAuditLogs(db, { limit = 50, action = '', targetType = 
   } catch (e) {
     if (isMissingTableError(e)) return [];
     throw e;
+  }
+}
+
+// ============================================================================
+// 4. Cloudflare DDNS Per-Server Configs (server_ddns_configs)
+// ============================================================================
+
+const VALID_DDNS_RECORD_TYPES = new Set(['A', 'AAAA', 'both']);
+
+export function createEmptyDdnsConfig(serverId = '') {
+  return {
+    server_id: String(serverId || ''),
+    enabled: false,
+    domain: '',
+    record_types: 'A',
+    proxied: false,
+    ttl: 1,
+    zone_id: '',
+    last_synced_ipv4: '',
+    last_synced_ipv6: '',
+    last_synced_at: 0,
+    last_trigger: '',
+    last_status: '',
+    last_error: '',
+    updated_at: 0
+  };
+}
+
+function rowToDdnsConfig(row) {
+  if (!row) return createEmptyDdnsConfig();
+  const rt = String(row.record_types || 'A');
+  const ttlNum = Number.parseInt(row.ttl, 10);
+  return {
+    server_id: String(row.server_id || ''),
+    enabled: Number(row.enabled) === 1 || row.enabled === true,
+    domain: String(row.domain || ''),
+    record_types: VALID_DDNS_RECORD_TYPES.has(rt) ? rt : 'A',
+    proxied: Number(row.proxied) === 1 || row.proxied === true,
+    ttl: Number.isFinite(ttlNum) && (ttlNum === 1 || (ttlNum >= 60 && ttlNum <= 86400)) ? ttlNum : 1,
+    zone_id: String(row.zone_id || ''),
+    last_synced_ipv4: String(row.last_synced_ipv4 || ''),
+    last_synced_ipv6: String(row.last_synced_ipv6 || ''),
+    last_synced_at: Number(row.last_synced_at) || 0,
+    last_trigger: String(row.last_trigger || ''),
+    last_status: String(row.last_status || ''),
+    last_error: String(row.last_error || ''),
+    updated_at: Number(row.updated_at) || 0
+  };
+}
+
+export function normalizeDdnsDomain(raw) {
+  const cleaned = stripControlChars(raw, 253).toLowerCase().replace(/\.$/, '');
+  if (!cleaned) return { valid: true, value: '' };
+  if (cleaned.length > 253 || !cleaned.includes('.')) {
+    return { valid: false, value: '' };
+  }
+  const labels = cleaned.split('.');
+  for (const label of labels) {
+    if (!label || label.length > 63 || !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label)) {
+      return { valid: false, value: '' };
+    }
+  }
+  return { valid: true, value: cleaned };
+}
+
+export async function loadCachedDdnsMap(db, now = Date.now()) {
+  const state = getDbState(db);
+  if (state.ddnsMap && (now - state.ddnsLoadedAt) < HARNESS_CACHE_TTL_MS) {
+    return state.ddnsMap;
+  }
+
+  try {
+    const res = await db.prepare(
+      `SELECT server_id, enabled, domain, record_types, proxied, ttl, zone_id,
+              last_synced_ipv4, last_synced_ipv6, last_synced_at,
+              last_trigger, last_status, last_error, updated_at
+       FROM server_ddns_configs`
+    ).all();
+    const map = new Map();
+    if (Array.isArray(res?.results)) {
+      for (const row of res.results) {
+        const cfg = rowToDdnsConfig(row);
+        if (cfg.server_id) map.set(cfg.server_id, cfg);
+      }
+    }
+    state.ddnsMap = map;
+    state.ddnsLoadedAt = now;
+    return map;
+  } catch (e) {
+    if (isMissingTableError(e)) {
+      const empty = new Map();
+      state.ddnsMap = empty;
+      state.ddnsLoadedAt = now;
+      return empty;
+    }
+    throw e;
+  }
+}
+
+export async function getServerDdnsConfig(db, serverId) {
+  const id = stripControlChars(serverId, 64);
+  if (!id) return createEmptyDdnsConfig();
+  const map = await loadCachedDdnsMap(db);
+  const found = map.get(id);
+  return found ? { ...found } : createEmptyDdnsConfig(id);
+}
+
+export async function listServerDdnsConfigs(db) {
+  const map = await loadCachedDdnsMap(db);
+  return Array.from(map.values()).map(item => ({ ...item }));
+}
+
+export async function upsertServerDdnsConfig(db, serverId, patch = {}, now = Date.now()) {
+  const id = stripControlChars(serverId, 64);
+  if (!id) return { ok: false, error: 'invalidServerId' };
+  const existing = await getServerDdnsConfig(db, id);
+
+  const next = { ...existing, server_id: id, updated_at: now };
+
+  if (Object.prototype.hasOwnProperty.call(patch, 'enabled')) {
+    next.enabled = Boolean(patch.enabled && patch.enabled !== 'false' && patch.enabled !== '0');
+  }
+  if (Object.prototype.hasOwnProperty.call(patch, 'domain')) {
+    const check = normalizeDdnsDomain(patch.domain);
+    if (!check.valid) return { ok: false, error: 'invalidDdnsDomain' };
+    if (check.value !== existing.domain) {
+      // Domain changed: clear previous sync watermark so next sync writes to new record
+      next.last_synced_ipv4 = '';
+      next.last_synced_ipv6 = '';
+      next.last_status = '';
+      next.last_error = '';
+    }
+    next.domain = check.value;
+  }
+  if (Object.prototype.hasOwnProperty.call(patch, 'record_types')) {
+    const rt = String(patch.record_types || 'A').trim();
+    if (!VALID_DDNS_RECORD_TYPES.has(rt)) return { ok: false, error: 'invalidDdnsRecordType' };
+    next.record_types = rt;
+  }
+  if (Object.prototype.hasOwnProperty.call(patch, 'proxied')) {
+    next.proxied = Boolean(patch.proxied && patch.proxied !== 'false' && patch.proxied !== '0');
+  }
+  if (Object.prototype.hasOwnProperty.call(patch, 'ttl')) {
+    const ttlNum = Number.parseInt(patch.ttl, 10);
+    if (!Number.isFinite(ttlNum) || (ttlNum !== 1 && (ttlNum < 60 || ttlNum > 86400))) {
+      return { ok: false, error: 'invalidDdnsTtl' };
+    }
+    next.ttl = ttlNum;
+  }
+  if (Object.prototype.hasOwnProperty.call(patch, 'zone_id')) {
+    next.zone_id = stripControlChars(patch.zone_id, 64);
+  }
+  if (next.enabled && !next.domain) {
+    return { ok: false, error: 'ddnsDomainRequired' };
+  }
+
+  await ensureHarnessTables(db);
+  await db.prepare(`
+    INSERT INTO server_ddns_configs (
+      server_id, enabled, domain, record_types, proxied, ttl, zone_id,
+      last_synced_ipv4, last_synced_ipv6, last_synced_at,
+      last_trigger, last_status, last_error, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(server_id) DO UPDATE SET
+      enabled = excluded.enabled,
+      domain = excluded.domain,
+      record_types = excluded.record_types,
+      proxied = excluded.proxied,
+      ttl = excluded.ttl,
+      zone_id = excluded.zone_id,
+      last_synced_ipv4 = excluded.last_synced_ipv4,
+      last_synced_ipv6 = excluded.last_synced_ipv6,
+      last_synced_at = excluded.last_synced_at,
+      last_trigger = excluded.last_trigger,
+      last_status = excluded.last_status,
+      last_error = excluded.last_error,
+      updated_at = excluded.updated_at
+  `).bind(
+    id,
+    next.enabled ? 1 : 0,
+    next.domain,
+    next.record_types,
+    next.proxied ? 1 : 0,
+    next.ttl,
+    next.zone_id,
+    next.last_synced_ipv4,
+    next.last_synced_ipv6,
+    next.last_synced_at,
+    next.last_trigger,
+    next.last_status,
+    next.last_error,
+    now
+  ).run();
+
+  invalidateDdnsCache(db);
+  return { ok: true, config: next };
+}
+
+export async function updateServerDdnsSyncState(db, serverId, statePatch = {}, now = Date.now()) {
+  const id = stripControlChars(serverId, 64);
+  if (!id) return false;
+  const existing = await getServerDdnsConfig(db, id);
+  const next = {
+    ...existing,
+    server_id: id,
+    last_synced_ipv4: statePatch.last_synced_ipv4 !== undefined ? stripControlChars(statePatch.last_synced_ipv4, 64) : existing.last_synced_ipv4,
+    last_synced_ipv6: statePatch.last_synced_ipv6 !== undefined ? stripControlChars(statePatch.last_synced_ipv6, 64) : existing.last_synced_ipv6,
+    last_synced_at: statePatch.last_synced_at !== undefined ? Number(statePatch.last_synced_at) || now : existing.last_synced_at,
+    last_trigger: statePatch.last_trigger !== undefined ? stripControlChars(statePatch.last_trigger, 16) : existing.last_trigger,
+    last_status: statePatch.last_status !== undefined ? stripControlChars(statePatch.last_status, 24) : existing.last_status,
+    last_error: statePatch.last_error !== undefined ? stripControlChars(statePatch.last_error, 400) : existing.last_error,
+    updated_at: now
+  };
+
+  await ensureHarnessTables(db);
+  await db.prepare(`
+    UPDATE server_ddns_configs
+    SET last_synced_ipv4 = ?, last_synced_ipv6 = ?, last_synced_at = ?,
+        last_trigger = ?, last_status = ?, last_error = ?, updated_at = ?
+    WHERE server_id = ?
+  `).bind(
+    next.last_synced_ipv4,
+    next.last_synced_ipv6,
+    next.last_synced_at,
+    next.last_trigger,
+    next.last_status,
+    next.last_error,
+    now,
+    id
+  ).run();
+
+  const state = getDbState(db);
+  if (state.ddnsMap) {
+    state.ddnsMap.set(id, next);
+  }
+  return true;
+}
+
+export async function deleteServerDdnsConfig(db, serverId) {
+  const id = stripControlChars(serverId, 64);
+  if (!id) return;
+  try {
+    await db.prepare('DELETE FROM server_ddns_configs WHERE server_id = ?').bind(id).run();
+    invalidateDdnsCache(db);
+  } catch (e) {
+    if (!isMissingTableError(e)) throw e;
   }
 }
