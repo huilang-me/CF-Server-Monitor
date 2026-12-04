@@ -323,6 +323,21 @@ test('End-to-end DDNS lifecycle: auto sync on /update, cooldown, manual sync, RE
     assert.equal(persisted.last_trigger, 'auto');
     assert.equal(persisted.last_status, 'ok');
 
+    // Verify admin list action directly attaches cached ddns state onto each server item
+    const adminListRes = await worker.fetch(new Request(`${ORIGIN}/admin/api`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminJwt}` },
+      body: JSON.stringify({ action: 'list', refresh: true })
+    }), env, { waitUntil() {} });
+    assert.equal(adminListRes.status, 200);
+    const adminListJson = await adminListRes.json();
+    const listedServer = adminListJson.servers.find(s => s.id === serverId);
+    assert.ok(listedServer?.ddns);
+    assert.equal(listedServer.ddns.enabled, true);
+    assert.equal(listedServer.ddns.domain, 'jp1.example.net');
+    assert.equal(listedServer.ddns.last_synced_ipv4, '203.0.113.10');
+    assert.equal(listedServer.ddns.ip_drifted, false);
+
     // 7. Cooldown prevents immediate second auto-sync within 60s
     const callsBeforeCooldown = calls.length;
     const cooldownSkip = await maybeAutoSyncServerDdns(

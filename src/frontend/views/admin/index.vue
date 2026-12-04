@@ -653,7 +653,7 @@ import {
 import { normalizeLanguagePreference, normalizeNotificationLanguagePreference, t, useTranslation } from '../../utils/i18n'
 import { PING_NODE_FIELDS, validatePingNode } from '../../utils/pingNode.js'
 import { normalizeDisplayMode, resolveDisplayMode } from '../../utils/displayMode.js'
-import { applyAdminTheme, applyMikusThemeOptions, setCurrentAdminThemeState } from '../../utils/themeOptions.js'
+import { applyMikusThemeOptions } from '../../utils/themeOptions.js'
 import { FRONTEND_WS_TIMEOUT_MINUTES_MAX, HISTORY, STORAGE } from '../../utils/constants.js'
 import { usePasswordVisibility } from '../../composables/usePasswordVisibility'
 import { useTurnstile } from './composables/useTurnstile'
@@ -1630,7 +1630,6 @@ const loadSettings = async () => {
         app_password: settingsData.app_password || ''
       }
       applyMikusThemeOptions(settingsData.theme_options)
-      syncLiveAdminTheme(settings.value.admin_theme, settings.value.theme_url)
       changeAdminPassword.value = !settings.value.password_configured || !String(settings.value.username || '').trim()
       apiSecret.value = data.api_secret || ''
       // 只有已保存到服务端的自动发现开关才提供复制安装命令，避免复制出当前并未生效的命令
@@ -1641,29 +1640,12 @@ const loadSettings = async () => {
   }
 }
 
-const syncLiveAdminTheme = (adminTheme, visitorThemeUrl = '', bustCache = false) => {
-  const normalized = String(adminTheme || 'builtin').trim() || 'builtin'
-  const externalCssActive = normalized === 'follow'
-    ? Boolean(String(visitorThemeUrl || '').trim())
-    : normalized.startsWith('https://github.com/')
-  setCurrentAdminThemeState(normalized, externalCssActive)
-  applyAdminTheme(normalized, {
-    isAdminRoute: true,
-    externalCssActive,
-    cacheBust: bustCache ? String(Date.now()) : ''
-  })
-}
-
 const handleVisitorThemeApplied = (themeUrl) => {
   settings.value.theme_url = themeUrl
-  if (settings.value.admin_theme === 'follow') {
-    syncLiveAdminTheme('follow', themeUrl, true)
-  }
 }
 
 const handleAdminThemeApplied = (adminTheme) => {
   settings.value.admin_theme = adminTheme || 'builtin'
-  syncLiveAdminTheme(settings.value.admin_theme, settings.value.theme_url, true)
 }
 
 const handleThemeOptionsApplied = (themeOptions) => {

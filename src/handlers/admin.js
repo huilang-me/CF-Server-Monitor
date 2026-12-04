@@ -17,17 +17,22 @@ import { THEME_PREVIEW_AUTH_TTL_SECONDS } from '../utils/config.js';
 import { handlePasskeyAction } from './passkey.js';
 import { handleApiTokenAdminAction } from './adminTokens.js';
 import {
+  isValidIpv4,
+  isValidIpv6,
   listDdnsOverview,
   syncDdnsTargets,
   testCloudflareDdnsConnection
 } from '../services/ddnsService.js';
 import {
   createEmptyAssetMeta,
+  createEmptyDdnsConfig,
   deleteAssetMeta,
   deleteServerDdnsConfig,
   getAssetMetaMap,
   invalidateAssetMetaCache,
+  invalidateDdnsCache,
   isAssetMetaEmpty,
+  loadCachedDdnsMap,
   upsertAssetMeta,
   upsertServerDdnsConfig
 } from '../services/harnessStorage.js';
@@ -178,7 +183,12 @@ function extractBearerToken(request) {
   return parts[0] === 'Bearer' && parts[1] ? parts[1] : '';
 }
 
-function buildThemePreviewUrl(request, themeUrl) {
+function buildThemePreviewUrl(request, themeUrl, scope = 'visitor') {
+  if (scope === 'admin') {
+    const previewUrl = new URL('/admin', request.url);
+    previewUrl.searchParams.set('admin_theme_url', themeUrl);
+    return previewUrl.toString();
+  }
   const previewUrl = new URL('/', request.url);
   previewUrl.searchParams.set('theme_url', themeUrl);
   return previewUrl.toString();
@@ -613,9 +623,10 @@ async function handleStartThemePreviewAction({ request, data }) {
     return simpleAuthResponse();
   }
 
+  const scope = data.scope === 'admin' ? 'admin' : 'visitor';
   return createSuccessResponse({
     success: true,
-    preview_url: buildThemePreviewUrl(request, normalizedThemeUrl)
+    preview_url: buildThemePreviewUrl(request, normalizedThemeUrl, scope)
   }, {
     'Set-Cookie': buildThemePreviewAuthCookie(request, token)
   });
@@ -644,12 +655,14 @@ async function handleListAction({ env, data }) {
   if (data?.refresh === true) {
     clearServersListCache();
     invalidateAssetMetaCache(env.DB);
+    invalidateDdnsCache(env.DB);
   }
 
   const servers = await getAllServers(env.DB);
-  const [latestMetricsMap, assetMetaMap] = await Promise.all([
+  const [latestMetricsMap, assetMetaMap, ddnsMap] = await Promise.all([
     getLatestMetricsForAllServers(env.DB),
-    getAssetMetaMap(env.DB)
+    getAssetMetaMap(env.DB),
+    loadCachedDdnsMap(env.DB)
   ]);
 
   const now = Date.now();
@@ -666,6 +679,7 @@ async function handleListAction({ env, data }) {
 
   const serversWithStatus = servers.map(server => {
     const latestMetrics = latestMetricsMap.get(server.id);
+    const ddnsCfg = ddnsMap.get(String(server.id)) || createEmptyDdnsConfig(String(server.id));
     const item = {
       ...server,
       region_override: server.region || '',
@@ -688,6 +702,34 @@ async function handleListAction({ env, data }) {
       item.ip_v6 = '0';
       item.boot_time = '';
     }
+
+    const currentIpv4 = isValidIpv4(item.ip_v4) ? String(item.ip_v4).trim() : '';
+    const currentIpv6 = isValidIpv6(item.ip_v6) ? String(item.ip_v6).trim() : '';
+    const ipv4Drifted = Boolean(
+      ddnsCfg.enabled && ddnsCfg.domain &&
+      (ddnsCfg.record_types === 'A' || ddnsCfg.record_types === 'both') &&
+      currentIpv4 && currentIpv4 !== ddnsCfg.last_synced_ipv4
+    );
+    const ipv6Drifted = Boolean(
+      ddnsCfg.enabled && ddnsCfg.domain &&
+      (ddnsCfg.record_types === 'AAAA' || ddnsCfg.record_types === 'both') &&
+      currentIpv6 && currentIpv6 !== ddnsCfg.last_synced_ipv6
+    );
+    item.ddns = {
+      enabled: Boolean(ddnsCfg.enabled),
+      domain: ddnsCfg.domain || '',
+      record_types: ddnsCfg.record_types || 'A',
+      proxied: Boolean(ddnsCfg.proxied),
+      ttl: ddnsCfg.ttl || 1,
+      zone_id: ddnsCfg.zone_id || '',
+      last_synced_ipv4: ddnsCfg.last_synced_ipv4 || '',
+      last_synced_ipv6: ddnsCfg.last_synced_ipv6 || '',
+      last_synced_at: ddnsCfg.last_synced_at || 0,
+      last_trigger: ddnsCfg.last_trigger || '',
+      last_status: ddnsCfg.last_status || '',
+      last_error: ddnsCfg.last_error || '',
+      ip_drifted: ipv4Drifted || ipv6Drifted
+    };
 
     item.is_online = isOnline;
     if (!item.region) item.region = server.region || '';

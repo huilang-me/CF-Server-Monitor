@@ -10,7 +10,7 @@ import {
   handleOAuthRequest,
   isOAuthRoute
 } from './handlers/oauth.js';
-import { resolveExternalAdminThemeUrl, serveAdminThemeCss, serveFrontend } from './handlers/frontend.js';
+import { resolveConfiguredAdminThemeMode, serveFrontend } from './handlers/frontend.js';
 import { handleUpdate, handleWebSocketUpgrade, handleUpdateWebSocketUpgrade } from './handlers/update.js';
 import { handleServerAPI, handleServersAPI } from './handlers/dashboard.js';
 import { handleTheme } from './handlers/theme.js';
@@ -231,12 +231,7 @@ export default {
       return Response.redirect(target.toString(), 302);
     }
 
-    if (method === 'GET' && path === '/admin/theme.css') {
-      const cssResponse = await serveAdminThemeCss(request, env, await loadSettings(env.DB));
-      return applyCors(cssResponse, request, corsAllowedOrigins);
-    }
-
-    if (method === 'GET' && path.startsWith('/assets/')) {
+    if (method === 'GET' && (path.startsWith('/assets/') || path.startsWith('/admin/assets/'))) {
       try {
         const themeAssetResponse = await serveFrontend(request, env, await loadSettings(env.DB));
         if (themeAssetResponse.headers.get('X-CFSM-Theme-Asset') === '1') {
@@ -354,10 +349,10 @@ export default {
         const remoteVersion = isLoggedIn ? await getRemoteVersion() : null;
 
         const normalizedAdminTheme = normalizeAdminTheme(appearanceOptions.admin_theme);
-        const externalAdminCssUrl = resolveExternalAdminThemeUrl({ ...sys, ...appearanceOptions });
+        const adminThemeMode = resolveConfiguredAdminThemeMode({ ...sys, ...appearanceOptions });
         const publicAdminTheme = isLoggedIn
           ? normalizedAdminTheme
-          : (['builtin', 'emerald-light', 'follow'].includes(normalizedAdminTheme) ? normalizedAdminTheme : 'external');
+          : (['builtin', 'follow'].includes(normalizedAdminTheme) ? normalizedAdminTheme : 'external');
 
         return createSuccessResponse({
           version: CURRENT_VERSION,
@@ -383,7 +378,7 @@ export default {
           preferred_theme: appearanceOptions.preferred_theme || 'auto',
           default_language: appearanceOptions.default_language || 'auto',
           admin_theme: publicAdminTheme,
-          admin_theme_css_active: Boolean(externalAdminCssUrl),
+          admin_theme_mode: adminThemeMode,
           theme_options: appearanceOptions.theme_options || {},
           verified: verified,
           turnstile_verified: turnstileVerified,
