@@ -66,6 +66,7 @@
             v-for="server in servers"
             :key="server.id"
             class="server-row"
+            :class="server.is_online ? 'is-online' : 'is-offline'"
             :data-server-id="server.id"
           >
             <td

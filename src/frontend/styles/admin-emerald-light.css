@@ -1,0 +1,651 @@
+/* ==========================================================================
+   Admin Theme: Emerald Light (Light & Dark dual-mode modern console)
+   Scoped strictly under body.admin-theme-emerald-light so Classic Terminal
+   and visitor pages remain completely untouched.
+   ========================================================================== */
+
+body.admin-theme-emerald-light {
+  --el-font-sans: system-ui, -apple-system, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  --el-font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace;
+  --el-radius-sm: 8px;
+  --el-radius-md: 12px;
+  --el-radius-lg: 14px;
+  --el-radius-pill: 9999px;
+
+  /* Dark mode defaults (when body does NOT have .light) */
+  --bg-primary: #0c0f14;
+  --bg-secondary: #151921;
+  --bg-card: #151921;
+  --bg-card-solid: #151921;
+  --bg-hover: rgba(255, 255, 255, 0.05);
+  --bg-hover-solid: #1d222c;
+  --border-color: rgba(255, 255, 255, 0.1);
+  --border-active: rgba(52, 211, 153, 0.45);
+  --text-primary: #f4f6f9;
+  --text-secondary: #9aa4b2;
+  --text-muted: #6e7887;
+  --accent-green: #34d399;
+  --accent-blue: #60a5fa;
+  --accent-purple: #a78bfa;
+  --accent-pink: #f472b6;
+  --accent-yellow: #fbbf24;
+  --accent-red: #f87171;
+  --accent-cyan: #2dd4bf;
+  --input-bg: #11151d;
+  --input-border: rgba(255, 255, 255, 0.14);
+  --color-inherit: #062019;
+  --color-active: #ffffff;
+  --terminal-font: var(--el-font-sans);
+
+  --el-surface-elevated: rgba(21, 25, 33, 0.86);
+  --el-surface-subtle: rgba(255, 255, 255, 0.04);
+  --el-primary-bg: #10b981;
+  --el-primary-bg-hover: #059669;
+  --el-primary-fg: #ffffff;
+  --el-ring: rgba(52, 211, 153, 0.25);
+  --el-shadow-card: 0 1px 2px rgba(0, 0, 0, 0.3), 0 8px 24px rgba(0, 0, 0, 0.24);
+  --el-shadow-modal: 0 24px 64px rgba(0, 0, 0, 0.55);
+  --el-row-online: #0e1b17;
+  --el-row-online-hover: #132620;
+  --el-row-offline: #261318;
+  --el-row-offline-hover: #33181f;
+  --el-ambient-bg: radial-gradient(65% 42% at 50% 0%, rgba(16, 185, 129, 0.18) 0%, rgba(52, 211, 153, 0.05) 45%, transparent 100%);
+
+  font-family: var(--el-font-sans);
+  background-color: var(--bg-primary);
+  background-image: var(--el-ambient-bg);
+  background-attachment: fixed;
+  background-repeat: no-repeat;
+  color: var(--text-primary);
+  -webkit-font-smoothing: antialiased;
+}
+
+body.admin-theme-emerald-light.light {
+  --bg-primary: #f8fafc;
+  --bg-secondary: #f1f5f9;
+  --bg-card: #ffffff;
+  --bg-card-solid: #ffffff;
+  --bg-hover: #f1f5f9;
+  --bg-hover-solid: #eef2f6;
+  --border-color: #e4e8ee;
+  --border-active: #10b981;
+  --text-primary: #0f172a;
+  --text-secondary: #526071;
+  --text-muted: #7c8999;
+  --accent-green: #059669;
+  --accent-blue: #2563eb;
+  --accent-purple: #7c3aed;
+  --accent-pink: #db2777;
+  --accent-yellow: #d97706;
+  --accent-red: #dc2626;
+  --accent-cyan: #0d9488;
+  --input-bg: #ffffff;
+  --input-border: #d9e0e8;
+  --color-inherit: #ffffff;
+  --color-active: #0f172a;
+
+  --el-surface-elevated: rgba(255, 255, 255, 0.88);
+  --el-surface-subtle: #f4f7fa;
+  --el-primary-bg: #059669;
+  --el-primary-bg-hover: #047857;
+  --el-primary-fg: #ffffff;
+  --el-ring: rgba(16, 185, 129, 0.18);
+  --el-shadow-card: 0 1px 2px rgba(15, 23, 42, 0.04), 0 6px 20px rgba(15, 23, 42, 0.04);
+  --el-shadow-modal: 0 24px 64px rgba(15, 23, 42, 0.18);
+  --el-row-online: #f2fbf6;
+  --el-row-online-hover: #e4f6ec;
+  --el-row-offline: #fef0f2;
+  --el-row-offline-hover: #fce2e6;
+  --el-ambient-bg: radial-gradient(65% 42% at 50% 0%, rgba(16, 185, 129, 0.16) 0%, rgba(132, 204, 22, 0.06) 45%, transparent 100%);
+}
+
+/* Remove terminal scanlines and neon text shadows */
+body.admin-theme-emerald-light::before {
+  display: none !important;
+  content: none !important;
+}
+
+body.admin-theme-emerald-light .site-title,
+body.admin-theme-emerald-light .host-name,
+body.admin-theme-emerald-light .panel-title,
+body.admin-theme-emerald-light .stat-main-value,
+body.admin-theme-emerald-light .stat-value,
+body.admin-theme-emerald-light .terminal-title {
+  text-shadow: none !important;
+}
+
+body.admin-theme-emerald-light code,
+body.admin-theme-emerald-light pre,
+body.admin-theme-emerald-light .server-ip-value,
+body.admin-theme-emerald-light .api-mcp-endpoint-url,
+body.admin-theme-emerald-light .api-token-prefix,
+body.admin-theme-emerald-light .theme-new-tree {
+  font-family: var(--el-font-mono);
+}
+
+/* ==========================================================================
+   Top Header (TerminalHeader transformed into clean glassmorphic bar)
+   ========================================================================== */
+body.admin-theme-emerald-light .admin-container {
+  padding-top: 18px;
+  padding-bottom: 32px;
+}
+
+body.admin-theme-emerald-light .terminal-header {
+  background: var(--el-surface-elevated);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid var(--border-color);
+  border-radius: var(--el-radius-lg);
+  box-shadow: var(--el-shadow-card);
+  padding: 12px 18px;
+  margin-bottom: 18px;
+}
+
+body.admin-theme-emerald-light .terminal-dots {
+  gap: 0;
+}
+
+body.admin-theme-emerald-light .terminal-dot.red,
+body.admin-theme-emerald-light .terminal-dot.yellow {
+  display: none;
+}
+
+body.admin-theme-emerald-light .terminal-dot.green {
+  width: 10px;
+  height: 10px;
+  border-radius: var(--el-radius-pill);
+  background: var(--accent-green);
+  box-shadow: 0 0 0 4px rgba(16, 185, 129, 0.2);
+}
+
+body.admin-theme-emerald-light .terminal-title {
+  font-family: var(--el-font-sans);
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  color: var(--text-primary);
+}
+
+body.admin-theme-emerald-light .lang-select-wrapper,
+body.admin-theme-emerald-light .theme-toggle,
+body.admin-theme-emerald-light .admin-link-header {
+  border-radius: var(--el-radius-sm);
+  border-color: var(--border-color);
+  background: var(--el-surface-subtle);
+}
+
+body.admin-theme-emerald-light .theme-btn {
+  border-radius: 6px;
+  color: var(--text-secondary);
+}
+
+body.admin-theme-emerald-light .theme-btn.active {
+  background: var(--el-primary-bg);
+  color: var(--el-primary-fg);
+}
+
+body.admin-theme-emerald-light .admin-link-header:hover {
+  border-color: var(--accent-green);
+  color: var(--accent-green);
+}
+
+/* ==========================================================================
+   Main Panels & Stats Cards
+   ========================================================================== */
+body.admin-theme-emerald-light .main-panel {
+  background: var(--bg-card);
+  border: 1px solid var(--border-color);
+  border-radius: var(--el-radius-lg);
+  box-shadow: var(--el-shadow-card);
+  padding: 20px;
+  margin-bottom: 18px;
+}
+
+body.admin-theme-emerald-light .panel-header {
+  border-bottom: 1px solid var(--border-color);
+  padding-bottom: 14px;
+  margin-bottom: 16px;
+}
+
+body.admin-theme-emerald-light .panel-title {
+  font-family: var(--el-font-sans);
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--text-primary);
+  letter-spacing: -0.01em;
+}
+
+body.admin-theme-emerald-light .panel-title .prompt {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent-green);
+  color: transparent;
+  overflow: hidden;
+  vertical-align: middle;
+  margin-right: 6px;
+}
+
+body.admin-theme-emerald-light .stats-grid {
+  gap: 14px;
+}
+
+body.admin-theme-emerald-light .stat-card {
+  background: var(--el-surface-subtle);
+  border: 1px solid var(--border-color);
+  border-radius: var(--el-radius-md);
+  padding: 16px 18px;
+  transition: border-color 0.2s ease, transform 0.2s ease, box-shadow 0.2s ease;
+}
+
+body.admin-theme-emerald-light .stat-card:hover {
+  border-color: rgba(16, 185, 129, 0.35);
+  transform: translateY(-1px);
+}
+
+body.admin-theme-emerald-light .stat-main-value {
+  font-family: var(--el-font-sans);
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--text-primary);
+}
+
+body.admin-theme-emerald-light #stat-online {
+  color: var(--accent-green);
+}
+
+body.admin-theme-emerald-light #stat-offline {
+  color: var(--accent-red);
+}
+
+body.admin-theme-emerald-light .stat-card .stat-label {
+  font-family: var(--el-font-sans);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+/* ==========================================================================
+   Navigation Tabs (Clean Segmented Bar)
+   ========================================================================== */
+body.admin-theme-emerald-light .tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 5px;
+  margin-bottom: 18px;
+  background: var(--el-surface-subtle);
+  border: 1px solid var(--border-color);
+  border-radius: var(--el-radius-md);
+  border-bottom-width: 1px;
+}
+
+body.admin-theme-emerald-light .tab-btn {
+  font-family: var(--el-font-sans);
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--el-radius-sm);
+  padding: 8px 14px;
+  transition: background-color 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
+}
+
+body.admin-theme-emerald-light .tab-btn::before {
+  display: none !important;
+  content: none !important;
+}
+
+body.admin-theme-emerald-light .tab-btn:hover {
+  color: var(--text-primary);
+  background: var(--bg-hover);
+}
+
+body.admin-theme-emerald-light .tab-btn.active {
+  color: var(--el-primary-fg);
+  background: var(--el-primary-bg);
+  border-color: transparent;
+  font-weight: 600;
+  box-shadow: 0 2px 8px rgba(16, 185, 129, 0.25);
+}
+
+/* ==========================================================================
+   Buttons & Inputs
+   ========================================================================== */
+body.admin-theme-emerald-light .btn {
+  font-family: var(--el-font-sans);
+  font-weight: 500;
+  border-radius: var(--el-radius-sm);
+  border: 1px solid var(--border-color);
+  background: var(--bg-card);
+  color: var(--text-primary);
+  transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
+}
+
+body.admin-theme-emerald-light .btn:hover:not(:disabled) {
+  background: var(--bg-hover);
+  border-color: var(--border-active);
+  color: var(--text-primary);
+}
+
+body.admin-theme-emerald-light .btn-primary {
+  background: var(--el-primary-bg);
+  border-color: var(--el-primary-bg);
+  color: var(--el-primary-fg);
+  font-weight: 600;
+}
+
+body.admin-theme-emerald-light .btn-primary:hover:not(:disabled) {
+  background: var(--el-primary-bg-hover);
+  border-color: var(--el-primary-bg-hover);
+  color: var(--el-primary-fg);
+  box-shadow: 0 2px 10px rgba(16, 185, 129, 0.25);
+}
+
+body.admin-theme-emerald-light .btn-blue {
+  color: var(--accent-blue);
+  border-color: rgba(37, 99, 235, 0.28);
+  background: rgba(37, 99, 235, 0.08);
+}
+
+body.admin-theme-emerald-light .btn-blue:hover:not(:disabled) {
+  background: rgba(37, 99, 235, 0.15);
+  border-color: var(--accent-blue);
+  color: var(--accent-blue);
+}
+
+body.admin-theme-emerald-light .btn-red {
+  color: var(--accent-red);
+  border-color: rgba(220, 38, 38, 0.28);
+  background: rgba(220, 38, 38, 0.08);
+}
+
+body.admin-theme-emerald-light .btn-red:hover:not(:disabled) {
+  background: rgba(220, 38, 38, 0.15);
+  border-color: var(--accent-red);
+  color: var(--accent-red);
+}
+
+body.admin-theme-emerald-light .btn-green {
+  color: var(--accent-green);
+  border-color: rgba(16, 185, 129, 0.28);
+  background: rgba(16, 185, 129, 0.08);
+}
+
+body.admin-theme-emerald-light .btn-green:hover:not(:disabled) {
+  background: rgba(16, 185, 129, 0.16);
+  border-color: var(--accent-green);
+  color: var(--accent-green);
+}
+
+body.admin-theme-emerald-light .form-input,
+body.admin-theme-emerald-light .form-select,
+body.admin-theme-emerald-light .form-textarea,
+body.admin-theme-emerald-light .toolbar-input,
+body.admin-theme-emerald-light .toolbar-select,
+body.admin-theme-emerald-light .login-input,
+body.admin-theme-emerald-light .version-select {
+  font-family: var(--el-font-sans);
+  background: var(--input-bg);
+  border: 1px solid var(--input-border);
+  border-radius: var(--el-radius-sm);
+  color: var(--text-primary);
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+body.admin-theme-emerald-light .form-input:focus,
+body.admin-theme-emerald-light .form-select:focus,
+body.admin-theme-emerald-light .form-textarea:focus,
+body.admin-theme-emerald-light .toolbar-input:focus,
+body.admin-theme-emerald-light .toolbar-select:focus,
+body.admin-theme-emerald-light .login-input:focus,
+body.admin-theme-emerald-light .version-select:focus {
+  outline: none;
+  border-color: var(--accent-green);
+  box-shadow: 0 0 0 3px var(--el-ring);
+}
+
+body.admin-theme-emerald-light .form-label {
+  font-family: var(--el-font-sans);
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+/* ==========================================================================
+   Server Table & DDNS Table (Emerald Light Row Surfaces)
+   ========================================================================== */
+body.admin-theme-emerald-light .table-wrapper,
+body.admin-theme-emerald-light .ddns-table-wrap {
+  border: 1px solid var(--border-color);
+  border-radius: var(--el-radius-md);
+  background: var(--bg-card);
+  overflow-x: auto;
+}
+
+body.admin-theme-emerald-light .terminal-table,
+body.admin-theme-emerald-light .ddns-table {
+  font-family: var(--el-font-sans);
+  font-variant-numeric: tabular-nums;
+}
+
+body.admin-theme-emerald-light .terminal-table thead th,
+body.admin-theme-emerald-light .ddns-table thead th {
+  background: var(--el-surface-subtle);
+  color: var(--text-secondary);
+  font-weight: 600;
+  border-bottom: 1px solid var(--border-color);
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+body.admin-theme-emerald-light .terminal-table tbody tr.server-row.is-online {
+  background-color: var(--el-row-online);
+}
+
+body.admin-theme-emerald-light .terminal-table tbody tr.server-row.is-online:hover {
+  background-color: var(--el-row-online-hover);
+}
+
+body.admin-theme-emerald-light .terminal-table tbody tr.server-row.is-offline {
+  background-color: var(--el-row-offline);
+}
+
+body.admin-theme-emerald-light .terminal-table tbody tr.server-row.is-offline:hover {
+  background-color: var(--el-row-offline-hover);
+}
+
+body.admin-theme-emerald-light .terminal-table td {
+  border-bottom-color: var(--border-color);
+}
+
+body.admin-theme-emerald-light .server-name-link {
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+body.admin-theme-emerald-light .server-name-link:hover {
+  color: var(--accent-green);
+}
+
+body.admin-theme-emerald-light .badge-tag {
+  border-radius: var(--el-radius-pill);
+  font-family: var(--el-font-sans);
+  font-weight: 500;
+}
+
+/* ==========================================================================
+   Settings Sections, API/MCP Cards, Database & Theme Store Panels
+   ========================================================================== */
+body.admin-theme-emerald-light .settings-section {
+  background: var(--bg-card);
+  border: 1px solid var(--border-color);
+  border-radius: var(--el-radius-md);
+  padding: 18px 20px;
+  margin-bottom: 16px;
+}
+
+body.admin-theme-emerald-light .section-title {
+  font-family: var(--el-font-sans);
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text-primary);
+  letter-spacing: -0.01em;
+}
+
+body.admin-theme-emerald-light .section-title span {
+  color: var(--accent-green);
+}
+
+body.admin-theme-emerald-light .alert,
+body.admin-theme-emerald-light .warning-box,
+body.admin-theme-emerald-light .danger-box,
+body.admin-theme-emerald-light .highlight-box {
+  border-radius: var(--el-radius-md);
+}
+
+body.admin-theme-emerald-light .alert-info {
+  background: rgba(16, 185, 129, 0.08);
+  border: 1px solid rgba(16, 185, 129, 0.24);
+  color: var(--text-primary);
+}
+
+body.admin-theme-emerald-light .api-mcp-endpoint-card,
+body.admin-theme-emerald-light .api-token-item,
+body.admin-theme-emerald-light .theme-store-toolbar,
+body.admin-theme-emerald-light .theme-custom,
+body.admin-theme-emerald-light .theme-card,
+body.admin-theme-emerald-light .admin-theme-card,
+body.admin-theme-emerald-light .asset-meta-section {
+  border-radius: var(--el-radius-md);
+  border-color: var(--border-color);
+  background: var(--bg-card);
+}
+
+body.admin-theme-emerald-light .theme-card:hover,
+body.admin-theme-emerald-light .admin-theme-card:hover {
+  border-color: var(--accent-green);
+  box-shadow: 0 8px 24px rgba(16, 185, 129, 0.12);
+}
+
+body.admin-theme-emerald-light .theme-card.active,
+body.admin-theme-emerald-light .admin-theme-card.active {
+  border-color: var(--accent-green);
+  box-shadow: 0 0 0 1px var(--accent-green);
+}
+
+body.admin-theme-emerald-light .theme-tag {
+  border-radius: var(--el-radius-pill);
+  font-family: var(--el-font-sans);
+  font-weight: 600;
+}
+
+/* ==========================================================================
+   Modals (Edit Server, Batch Edit, Delete, Database, Auto Discovery)
+   ========================================================================== */
+body.admin-theme-emerald-light .modal-overlay {
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+
+body.admin-theme-emerald-light.light .modal-overlay {
+  background: rgba(15, 23, 42, 0.35);
+}
+
+body.admin-theme-emerald-light:not(.light) .modal-overlay {
+  background: rgba(0, 0, 0, 0.65);
+}
+
+body.admin-theme-emerald-light .modal-dialog {
+  background: var(--bg-card);
+  border: 1px solid var(--border-color);
+  border-radius: var(--el-radius-lg);
+  box-shadow: var(--el-shadow-modal);
+}
+
+body.admin-theme-emerald-light .modal-header {
+  border-bottom: 1px solid var(--border-color);
+}
+
+body.admin-theme-emerald-light .modal-title {
+  font-family: var(--el-font-sans);
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+body.admin-theme-emerald-light .modal-close {
+  border-radius: var(--el-radius-sm);
+}
+
+body.admin-theme-emerald-light .modal-footer {
+  border-top: 1px solid var(--border-color);
+}
+
+/* ==========================================================================
+   Admin Login Screen
+   ========================================================================== */
+body.admin-theme-emerald-light .login-overlay {
+  background-color: var(--bg-primary);
+  background-image: var(--el-ambient-bg);
+}
+
+body.admin-theme-emerald-light .login-container {
+  position: relative;
+  background: var(--el-surface-elevated);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid var(--border-color);
+  border-radius: 16px;
+  box-shadow: var(--el-shadow-modal);
+}
+
+body.admin-theme-emerald-light .login-label {
+  font-family: var(--el-font-sans);
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+body.admin-theme-emerald-light .login-btn {
+  font-family: var(--el-font-sans);
+  font-weight: 600;
+  border-radius: var(--el-radius-sm);
+  background: var(--el-primary-bg);
+  color: var(--el-primary-fg);
+  border: 1px solid var(--el-primary-bg);
+  transition: background-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+body.admin-theme-emerald-light .login-btn:hover:not(:disabled) {
+  background: var(--el-primary-bg-hover);
+  box-shadow: 0 4px 14px rgba(16, 185, 129, 0.28);
+}
+
+body.admin-theme-emerald-light .login-btn.passkey-login-btn {
+  background: transparent;
+  color: var(--text-primary);
+  border: 1px solid var(--border-color);
+}
+
+body.admin-theme-emerald-light .login-btn.passkey-login-btn:hover:not(:disabled) {
+  background: var(--bg-hover);
+  border-color: var(--accent-green);
+  color: var(--accent-green);
+  box-shadow: none;
+}
+
+body.admin-theme-emerald-light .login-error {
+  border-radius: var(--el-radius-sm);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  body.admin-theme-emerald-light *,
+  body.admin-theme-emerald-light *::before,
+  body.admin-theme-emerald-light *::after {
+    transition-duration: 0.001ms !important;
+    animation-duration: 0.001ms !important;
+  }
+}
