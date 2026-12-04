@@ -17,12 +17,19 @@ import { THEME_PREVIEW_AUTH_TTL_SECONDS } from '../utils/config.js';
 import { handlePasskeyAction } from './passkey.js';
 import { handleApiTokenAdminAction } from './adminTokens.js';
 import {
+  listDdnsOverview,
+  syncDdnsTargets,
+  testCloudflareDdnsConnection
+} from '../services/ddnsService.js';
+import {
   createEmptyAssetMeta,
   deleteAssetMeta,
+  deleteServerDdnsConfig,
   getAssetMetaMap,
   invalidateAssetMetaCache,
   isAssetMetaEmpty,
-  upsertAssetMeta
+  upsertAssetMeta,
+  upsertServerDdnsConfig
 } from '../services/harnessStorage.js';
 
 const PING_NODE_FIELDS = ['custom_ct', 'custom_cu', 'custom_cm', 'custom_bd', 'node_1', 'node_2', 'node_3', 'node_4'];
@@ -273,6 +280,7 @@ async function deleteServer(db, id) {
 
     await db.prepare('DELETE FROM servers WHERE id = ?').bind(id).run();
     await deleteAssetMeta(db, id);
+    await deleteServerDdnsConfig(db, id);
   } catch (err) {
     throw err;
   }
@@ -785,6 +793,61 @@ async function handleSendTestNotificationAction({ data }) {
   }
 }
 
+async function handleDdnsListAction({ env, sys }) {
+  const overview = await listDdnsOverview(env, sys);
+  return createSuccessResponse({
+    success: true,
+    ...overview
+  });
+}
+
+async function handleDdnsSaveAction({ env, data }) {
+  const serverId = String(data?.server_id || data?.id || '').trim();
+  if (!isValidUUID(serverId)) {
+    return createBadRequestResponse('invalidServerId');
+  }
+  const result = await upsertServerDdnsConfig(env.DB, serverId, data?.config || data);
+  if (!result.ok) {
+    return createBadRequestResponse(result.error || 'ddnsSaveFailed');
+  }
+  return createSuccessResponse({
+    success: true,
+    config: result.config,
+    message: 'updateSuccess'
+  });
+}
+
+async function handleDdnsSyncAction({ env, sys, data }) {
+  const serverId = String(data?.server_id || '').trim();
+  if (serverId && !isValidUUID(serverId)) {
+    return createBadRequestResponse('invalidServerId');
+  }
+  const syncResult = await syncDdnsTargets(env, {
+    serverId,
+    trigger: 'manual',
+    force: data?.force !== false,
+    siteSettings: sys
+  });
+  return createSuccessResponse({
+    success: syncResult.ok,
+    ...syncResult
+  });
+}
+
+async function handleDdnsTestAction({ sys, data }) {
+  const result = await testCloudflareDdnsConnection(sys, {
+    tokenOverride: data?.token ?? data?.cf_dns_token ?? '',
+    zoneIdOverride: data?.zone_id ?? data?.cf_dns_zone_id ?? ''
+  });
+  if (!result.ok) {
+    return createBadRequestResponse(result.message || result.error || 'cloudflareDnsTestFailed');
+  }
+  return createSuccessResponse({
+    success: true,
+    zones: result.zones
+  });
+}
+
 const AUTHENTICATED_ADMIN_ACTION_HANDLERS = {
   passkey_list: handlePasskeyAction,
   passkey_register_options: handlePasskeyAction,
@@ -794,6 +857,10 @@ const AUTHENTICATED_ADMIN_ACTION_HANDLERS = {
   api_token_create: handleApiTokenAdminAction,
   api_token_delete: handleApiTokenAdminAction,
   audit_log_list: handleApiTokenAdminAction,
+  ddns_list: handleDdnsListAction,
+  ddns_save: handleDdnsSaveAction,
+  ddns_sync: handleDdnsSyncAction,
+  ddns_test: handleDdnsTestAction,
   get_settings: handleGetSettingsAction,
   start_theme_preview: handleStartThemePreviewAction,
   save_theme_options: handleSaveThemeOptionsAction,
@@ -1065,6 +1132,8 @@ export async function handleAdminAPI(request, env, sys, loadFullSettings = null,
             siteOptions[field] = normalizeNotificationWebhookBody(settings[field]);
           } else if (field === 'notification_template') {
             siteOptions[field] = normalizeNotificationTemplate(settings[field]);
+          } else if (field === 'cf_dns_enabled' || field === 'cf_dns_reuse_cf_token' || field === 'cf_dns_notify') {
+            siteOptions[field] = normalizeBooleanSetting(settings[field]);
           } else if (field === 'theme_url') {
             siteOptions[field] = normalizedThemeUrl;
           } else if (field === 'ua') {
