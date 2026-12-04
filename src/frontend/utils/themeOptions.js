@@ -141,10 +141,10 @@ export const applyCustomColors = (options) => {
     document.head.appendChild(style)
   }
   style.textContent = [
-    'body:not(.light) {',
+    'body:not(.light):not(.admin-theme-emerald-light) {',
     buildDeclarations('dark'),
     '}',
-    'body.light {',
+    'body.light:not(.admin-theme-emerald-light) {',
     buildDeclarations('light'),
     '}'
   ].join('\n')
