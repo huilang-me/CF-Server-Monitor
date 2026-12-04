@@ -42,7 +42,8 @@ const env = {
 
 function createCloudflareMock() {
   const zones = [
-    { id: 'zone_h6_work', name: 'h6.work', status: 'active' }
+    { id: 'zone_h6_work', name: 'h6.work', status: 'active' },
+    { id: 'zone_example_com', name: 'example.com', status: 'active' }
   ];
   const records = new Map(); // `${type}:${name}` -> record
   const calls = [];
@@ -167,7 +168,7 @@ test('buildDdnsComment formats exact auto/manual #CFSM comments in configured ti
   );
 });
 
-test('resolveDdnsToken prefers dedicated token and falls back when reuse is enabled', () => {
+test('resolveDdnsToken prefers dedicated token and falls back automatically to unified cloudflare_token', () => {
   assert.equal(
     resolveDdnsToken({ cf_dns_token: 'dns_tok', cloudflare_token: 'cf_tok', cf_dns_reuse_cf_token: 'true' }),
     'dns_tok'
@@ -178,9 +179,53 @@ test('resolveDdnsToken prefers dedicated token and falls back when reuse is enab
   );
   assert.equal(
     resolveDdnsToken({ cf_dns_token: '', cloudflare_token: 'cf_tok', cf_dns_reuse_cf_token: 'false' }),
+    'cf_tok'
+  );
+  assert.equal(
+    resolveDdnsToken({ cf_dns_token: '', cloudflare_token: '' }),
     ''
   );
   assert.ok(SETTINGS_EXCLUDED_FIELDS.includes('cf_dns_token'));
+});
+
+test('Multi-FQDN DDNS supports comma/newline/array domains across multiple Cloudflare zones and defaults to both (A+AAAA)', async () => {
+  clearAllCaches(db);
+  clearHarnessCaches(db);
+  clearDdnsRuntimeCaches();
+  const { mockFetch, records } = createCloudflareMock();
+  await db.prepare('CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT)').run();
+  await saveSiteOptions(db, {
+    cf_dns_enabled: 'true',
+    cloudflare_token: 'cf_reused_token',
+    cf_dns_token: '',
+    cf_dns_notify: 'false',
+    notification_timezone: 'Asia/Shanghai'
+  });
+
+  const serverId = '22222222-2222-4222-8222-222222222201';
+  const saved = await upsertServerDdnsConfig(db, serverId, {
+    enabled: true,
+    domain: 'jp1.h6.work, edge-jp.h6.work\nalt.example.com'
+  });
+  assert.equal(saved.ok, true);
+  assert.equal(saved.config.domain, 'jp1.h6.work,edge-jp.h6.work,alt.example.com');
+  assert.deepEqual(saved.config.domains, ['jp1.h6.work', 'edge-jp.h6.work', 'alt.example.com']);
+  assert.equal(saved.config.record_types, 'both');
+
+  const syncRes = await syncServerDdns(env, { id: serverId, name: 'Multi-FQDN Node' }, saved.config, {
+    trigger: 'manual',
+    force: true,
+    currentIpv4: '198.51.100.77',
+    currentIpv6: '2001:db8::77',
+    fetchImpl: mockFetch
+  });
+  assert.equal(syncRes.ok, true);
+  assert.equal(syncRes.records.length, 6);
+  assert.deepEqual(syncRes.zone_ids.sort(), ['zone_example_com', 'zone_h6_work']);
+  assert.equal(records.get('A:jp1.h6.work').content, '198.51.100.77');
+  assert.equal(records.get('AAAA:jp1.h6.work').content, '2001:db8::77');
+  assert.equal(records.get('A:edge-jp.h6.work').content, '198.51.100.77');
+  assert.equal(records.get('AAAA:alt.example.com').content, '2001:db8::77');
 });
 
 test('End-to-end DDNS lifecycle: auto sync on /update, cooldown, manual sync, REST v1, MCP, and token masking', async () => {

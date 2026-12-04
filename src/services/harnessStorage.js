@@ -812,7 +812,8 @@ export function createEmptyDdnsConfig(serverId = '') {
     server_id: String(serverId || ''),
     enabled: false,
     domain: '',
-    record_types: 'A',
+    domains: [],
+    record_types: 'both',
     proxied: false,
     ttl: 1,
     zone_id: '',
@@ -826,15 +827,70 @@ export function createEmptyDdnsConfig(serverId = '') {
   };
 }
 
+function normalizeDdnsRecordTypes(raw, fallback = 'both') {
+  const s = String(raw ?? '').trim();
+  if (!s) return fallback;
+  const upper = s.toUpperCase();
+  if (upper === 'A') return 'A';
+  if (upper === 'AAAA') return 'AAAA';
+  if (upper === 'BOTH' || upper === 'A,AAAA' || upper === 'AAAA,A' || upper === 'A+AAAA') return 'both';
+  return VALID_DDNS_RECORD_TYPES.has(s) ? s : null;
+}
+
+function normalizeSingleFqdn(raw) {
+  const cleaned = stripControlChars(raw, 253).toLowerCase().replace(/\.$/, '');
+  if (!cleaned) return { valid: true, value: '' };
+  if (cleaned.length > 253 || !cleaned.includes('.')) {
+    return { valid: false, value: '' };
+  }
+  const labels = cleaned.split('.');
+  for (const label of labels) {
+    if (!label || label.length > 63 || !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label)) {
+      return { valid: false, value: '' };
+    }
+  }
+  return { valid: true, value: cleaned };
+}
+
+export function parseDdnsDomains(raw) {
+  if (Array.isArray(raw)) {
+    const out = [];
+    const seen = new Set();
+    for (const item of raw) {
+      for (const part of parseDdnsDomains(item)) {
+        if (!seen.has(part)) {
+          seen.add(part);
+          out.push(part);
+        }
+      }
+    }
+    return out;
+  }
+  const text = String(raw || '').trim();
+  if (!text) return [];
+  const parts = text.split(/[,;\n\r\t ]+/).map(s => s.trim().toLowerCase().replace(/\.$/, '')).filter(Boolean);
+  const out = [];
+  const seen = new Set();
+  for (const part of parts) {
+    if (!seen.has(part)) {
+      seen.add(part);
+      out.push(part);
+    }
+  }
+  return out;
+}
+
 function rowToDdnsConfig(row) {
   if (!row) return createEmptyDdnsConfig();
-  const rt = String(row.record_types || 'A');
+  const rt = normalizeDdnsRecordTypes(row.record_types, 'both') || 'both';
   const ttlNum = Number.parseInt(row.ttl, 10);
+  const domains = parseDdnsDomains(row.domain);
   return {
     server_id: String(row.server_id || ''),
     enabled: Number(row.enabled) === 1 || row.enabled === true,
-    domain: String(row.domain || ''),
-    record_types: VALID_DDNS_RECORD_TYPES.has(rt) ? rt : 'A',
+    domain: domains.join(','),
+    domains,
+    record_types: rt,
     proxied: Number(row.proxied) === 1 || row.proxied === true,
     ttl: Number.isFinite(ttlNum) && (ttlNum === 1 || (ttlNum >= 60 && ttlNum <= 86400)) ? ttlNum : 1,
     zone_id: String(row.zone_id || ''),
@@ -849,18 +905,18 @@ function rowToDdnsConfig(row) {
 }
 
 export function normalizeDdnsDomain(raw) {
-  const cleaned = stripControlChars(raw, 253).toLowerCase().replace(/\.$/, '');
-  if (!cleaned) return { valid: true, value: '' };
-  if (cleaned.length > 253 || !cleaned.includes('.')) {
-    return { valid: false, value: '' };
-  }
-  const labels = cleaned.split('.');
-  for (const label of labels) {
-    if (!label || label.length > 63 || !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label)) {
-      return { valid: false, value: '' };
+  const parts = parseDdnsDomains(raw);
+  if (parts.length === 0) return { valid: true, value: '', domains: [] };
+  if (parts.length > 20) return { valid: false, value: '', domains: [] };
+  const validDomains = [];
+  for (const item of parts) {
+    const check = normalizeSingleFqdn(item);
+    if (!check.valid || !check.value) {
+      return { valid: false, value: '', domains: [] };
     }
+    validDomains.push(check.value);
   }
-  return { valid: true, value: cleaned };
+  return { valid: true, value: validDomains.join(','), domains: validDomains };
 }
 
 export async function loadCachedDdnsMap(db, now = Date.now()) {
@@ -920,21 +976,23 @@ export async function upsertServerDdnsConfig(db, serverId, patch = {}, now = Dat
   if (Object.prototype.hasOwnProperty.call(patch, 'enabled')) {
     next.enabled = Boolean(patch.enabled && patch.enabled !== 'false' && patch.enabled !== '0');
   }
-  if (Object.prototype.hasOwnProperty.call(patch, 'domain')) {
-    const check = normalizeDdnsDomain(patch.domain);
+  if (Object.prototype.hasOwnProperty.call(patch, 'domains') || Object.prototype.hasOwnProperty.call(patch, 'domain')) {
+    const rawDomainInput = Object.prototype.hasOwnProperty.call(patch, 'domains') ? patch.domains : patch.domain;
+    const check = normalizeDdnsDomain(rawDomainInput);
     if (!check.valid) return { ok: false, error: 'invalidDdnsDomain' };
     if (check.value !== existing.domain) {
-      // Domain changed: clear previous sync watermark so next sync writes to new record
+      // Domain list changed: clear previous sync watermark so next sync writes to all domains
       next.last_synced_ipv4 = '';
       next.last_synced_ipv6 = '';
       next.last_status = '';
       next.last_error = '';
     }
     next.domain = check.value;
+    next.domains = check.domains;
   }
   if (Object.prototype.hasOwnProperty.call(patch, 'record_types')) {
-    const rt = String(patch.record_types || 'A').trim();
-    if (!VALID_DDNS_RECORD_TYPES.has(rt)) return { ok: false, error: 'invalidDdnsRecordType' };
+    const rt = normalizeDdnsRecordTypes(patch.record_types, null);
+    if (!rt) return { ok: false, error: 'invalidDdnsRecordType' };
     next.record_types = rt;
   }
   if (Object.prototype.hasOwnProperty.call(patch, 'proxied')) {
