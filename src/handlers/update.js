@@ -1,6 +1,7 @@
 import { saveMetricsHistory } from '../database/schema.js';
 import { getServerDetail, clearServerDetailCache, patchServerDetailCache } from '../utils/cache.js';
 import { evaluateTrafficAlert } from '../services/notification.js';
+import { maybeAutoSyncServerDdns } from '../services/ddnsService.js';
 import {
   DISK_IO_FIELD_TO_COLUMN,
   DISK_IO_METRIC_FIELDS,
@@ -767,6 +768,8 @@ async function handleUpdateCore(request, env, ctx, discovery, authState = null) 
     ctx.waitUntil(evaluateTrafficAlert(env, serverDetail, historyMetrics, {
       patchCache: (serverId, value) => patchServerDetailCache(serverId, { traffic_alert_state: value })
     }));
+    // Cloudflare DNS 自动更新（仅开启且公网 IP 发生变化时异步触发，未启用机器零开销）
+    ctx.waitUntil(maybeAutoSyncServerDdns(env, serverDetail, historyMetrics));
 
     const clientConfigSchema = normalizeAgentConfigSchemaVersion(request.headers.get(AGENT_CONFIG_SCHEMA_HEADER));
     if (!clientConfigSchema) {

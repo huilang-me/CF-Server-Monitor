@@ -1,6 +1,15 @@
 <template>
   <div id="login-overlay" class="login-overlay">
     <div class="login-container">
+      <button
+        type="button"
+        class="login-theme-toggle"
+        :title="themeToggleLabel"
+        :aria-label="themeToggleLabel"
+        @click="toggleTheme"
+      >
+        {{ currentTheme === 'light' ? '☀️' : (currentTheme === 'dark' ? '🌙' : '◐') }}
+      </button>
       <div class="login-header">
         <div class="login-icon">🔐</div>
       </div>
@@ -44,7 +53,16 @@
 </template>
 
 <script setup>
+import { computed } from 'vue'
 import Footer from '../../../components/Footer.vue'
+import { useTheme } from '../../../composables/useTheme'
+
+const { currentTheme, toggleTheme } = useTheme()
+const themeToggleLabel = computed(() => {
+  if (currentTheme.value === 'light') return 'Light'
+  if (currentTheme.value === 'dark') return 'Dark'
+  return 'Auto'
+})
 
 defineProps({
   trans: { type: Object, required: true },
@@ -67,6 +85,28 @@ defineEmits(['login', 'passkey-login', 'toggle-password', 'api-index-change'])
 </script>
 
 <style scoped>
+.login-container { position: relative; }
 .passkey-login-btn { margin-top: 10px; background: transparent; color: inherit; border: 1px solid currentColor; }
 .passkey-login-hint { margin: 8px 0 0; font-size: 0.85em; opacity: 0.75; }
+.login-theme-toggle {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  width: 32px;
+  height: 32px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  border: 1px solid var(--border-color);
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  font-size: 15px;
+  line-height: 1;
+}
+.login-theme-toggle:hover {
+  border-color: var(--accent-green);
+  color: var(--accent-green);
+}
 </style>

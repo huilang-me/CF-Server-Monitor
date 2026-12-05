@@ -1,7 +1,106 @@
 <template>
   <div id="tab-theme-store" class="tab-content" :class="{ active: activeTab === 'themeStore' }">
+    <div class="settings-section admin-theme-section">
+      <div class="section-title"><span>▸</span> {{ trans.adminThemeSectionTitle }}</div>
+      <p class="admin-theme-intro">{{ trans.adminThemeSectionDesc }}</p>
+
+      <div class="theme-store-toolbar mb-4">
+        <div class="theme-current">
+          <span class="theme-current-label">{{ trans.currentAdminTheme }}</span>
+          <span class="theme-current-value">{{ currentAdminThemeLabel }}</span>
+        </div>
+        <div class="admin-theme-fallback-note">
+          {{ trans.adminThemeSafeFallbackTip }} <code>/admin?adminTheme=builtin</code>
+        </div>
+      </div>
+
+      <div class="admin-theme-grid mb-4">
+        <div class="admin-theme-card" :class="{ active: activeAdminTheme === 'builtin' }">
+          <div class="admin-theme-swatch swatch-builtin">
+            <span class="swatch-dot"></span>
+            <span class="swatch-bar"></span>
+            <span class="swatch-chip">$ _</span>
+          </div>
+          <div class="admin-theme-card-body">
+            <div class="theme-header">
+              <h3 class="theme-title">{{ trans.adminThemeBuiltinTitle }}</h3>
+              <span v-if="activeAdminTheme === 'builtin'" class="admin-theme-active-badge">{{ trans.adminThemeActive }}</span>
+            </div>
+            <p class="theme-desc admin-theme-card-desc">{{ trans.adminThemeBuiltinDesc }}</p>
+            <div class="theme-actions">
+              <button
+                type="button"
+                class="btn btn-sm"
+                :class="{ 'btn-primary': activeAdminTheme !== 'builtin' }"
+                :disabled="applyingAdminTheme === 'builtin' || activeAdminTheme === 'builtin'"
+                @click="applyAdminThemeChoice('builtin')"
+              >
+                {{ applyingAdminTheme === 'builtin' ? trans.saving : (activeAdminTheme === 'builtin' ? `✓ ${trans.adminThemeActive}` : trans.adminThemeUseThis) }}
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="admin-theme-card" :class="{ active: activeAdminTheme === 'follow' }">
+          <div class="admin-theme-swatch swatch-follow">
+            <span class="swatch-dot"></span>
+            <span class="swatch-bar"></span>
+            <span class="swatch-chip">Gen-2</span>
+          </div>
+          <div class="admin-theme-card-body">
+            <div class="theme-header">
+              <h3 class="theme-title">{{ trans.adminThemeFollowTitle }}</h3>
+              <span v-if="activeAdminTheme === 'follow'" class="admin-theme-active-badge">{{ trans.adminThemeActive }}</span>
+            </div>
+            <p class="theme-desc admin-theme-card-desc">{{ trans.adminThemeFollowDesc }}</p>
+            <div class="theme-actions">
+              <button
+                type="button"
+                class="btn btn-sm"
+                :class="{ 'btn-primary': activeAdminTheme !== 'follow' }"
+                :disabled="applyingAdminTheme === 'follow' || activeAdminTheme === 'follow'"
+                @click="applyAdminThemeChoice('follow')"
+              >
+                {{ applyingAdminTheme === 'follow' ? trans.saving : (activeAdminTheme === 'follow' ? `✓ ${trans.adminThemeActive}` : trans.adminThemeUseThis) }}
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="theme-custom">
+        <div class="theme-custom-header">
+          <div>
+            <div class="theme-custom-title">{{ trans.adminThemeCustomTitle }}</div>
+            <div class="theme-custom-desc">{{ trans.adminThemeCustomDesc }}</div>
+          </div>
+        </div>
+        <div class="theme-custom-form">
+          <input
+            v-model.trim="customAdminThemeUrl"
+            type="text"
+            class="form-input"
+            placeholder="https://github.com/Author/theme/tree/commitid"
+            @keyup.enter="applyCustomAdminTheme"
+          >
+          <button
+            type="button"
+            class="btn"
+            :disabled="!customAdminThemeUrl || previewingThemeId === '__custom_admin__'"
+            @click="previewCustomAdminTheme"
+          >👁 {{ previewingThemeId === '__custom_admin__' ? trans.saving : trans.preview }}</button>
+          <button
+            type="button"
+            class="btn btn-primary"
+            :disabled="!customAdminThemeUrl || applyingAdminTheme === '__custom__'"
+            @click="applyCustomAdminTheme"
+          >⇄ {{ applyingAdminTheme === '__custom__' ? trans.saving : trans.applyCustomTheme }}</button>
+        </div>
+      </div>
+    </div>
+
     <div class="settings-section">
-      <div class="section-title"><span>▸</span> {{ trans.themeStore }}</div>
+      <div class="section-title"><span>▸</span> {{ trans.visitorThemeSectionTitle }}</div>
 
       <div class="warning-box mb-4">
         <div class="flex-center-gap-sm">
@@ -107,8 +206,9 @@
               <h3 class="theme-title">{{ theme.title }}</h3>
               <span v-if="getSelectedVersion(theme)" class="theme-version">{{ getVersionBadge(getSelectedVersion(theme)) }}</span>
             </div>
-            <div v-if="theme.tags && theme.tags.length" class="theme-tags">
-              <span v-for="tag in theme.tags" :key="tag" class="theme-tag">{{ tag }}</span>
+            <div v-if="(theme.tags && theme.tags.length) || theme.supports_admin || theme.supports_admin_html" class="theme-tags">
+              <span v-if="theme.supports_admin || theme.supports_admin_html" class="theme-tag theme-tag-admin-css">{{ trans.adminThemeSupportsGen2 }}</span>
+              <span v-for="tag in (theme.tags || [])" :key="tag" class="theme-tag">{{ tag }}</span>
             </div>
             <p v-if="getThemeDescription(theme)" class="theme-desc">{{ getThemeDescription(theme) }}</p>
             <div v-if="theme.author" class="theme-author">by {{ theme.author }}</div>
@@ -156,6 +256,12 @@
                 class="btn btn-sm btn-primary"
                 :disabled="!getSelectedThemeUrl(theme) || applyingThemeId === theme.id"
               >⇄ {{ applyingThemeId === theme.id ? trans.saving : trans.switchTheme }}</button>
+              <button
+                v-if="theme.supports_admin || theme.supports_admin_html"
+                @click="applyStoreThemeToAdmin(theme)"
+                class="btn btn-sm"
+                :disabled="!getSelectedThemeUrl(theme) || applyingAdminTheme === theme.id"
+              >🎨 {{ applyingAdminTheme === theme.id ? trans.saving : trans.applyToAdminTheme }}</button>
               <a v-if="getSafeExternalUrl(theme.url)" :href="getSafeExternalUrl(theme.url)" target="_blank" rel="noopener noreferrer" class="btn btn-sm">↗ {{ trans.view }}</a>
             </div>
           </div>
@@ -167,6 +273,7 @@
               <div class="theme-new-plus">+</div>
               <pre class="theme-new-tree">my-theme/
 ├── index.html
+├── admin.html (Gen-2)
 └── assets/</pre>
             </div>
           </div>
@@ -202,10 +309,11 @@ const props = defineProps({
   activeTab: { type: String, default: '' },
   selectedApiIndex: { type: Number, default: 0 },
   currentThemeUrl: { type: String, default: '' },
+  currentAdminTheme: { type: String, default: 'builtin' },
   settings: { type: Object, default: () => ({}) }
 })
 
-const emit = defineEmits(['theme-applied', 'theme-options-applied', 'alert-message'])
+const emit = defineEmits(['theme-applied', 'admin-theme-applied', 'theme-options-applied', 'alert-message'])
 
 const THEME_STORE_URL = 'https://raw.githubusercontent.com/huilang-me/CFSM-Theme-Store/refs/heads/main/themes.json'
 const THEME_DEV_DOC_URL = 'https://github.com/huilang-me/CF-Server-Monitor/blob/main/theme-develop.md'
@@ -221,10 +329,19 @@ const loading = ref(false)
 const loaded = ref(false)
 const error = ref('')
 const applyingThemeId = ref('')
+const applyingAdminTheme = ref('')
 const previewingThemeId = ref('')
 const customThemeUrl = ref('')
+const customAdminThemeUrl = ref('')
 const selectedVersions = reactive({})
 const loadingVersions = reactive({})
+
+const activeAdminTheme = computed(() => String(props.currentAdminTheme || props.settings?.admin_theme || 'builtin').trim() || 'builtin')
+const currentAdminThemeLabel = computed(() => {
+  if (activeAdminTheme.value === 'builtin') return props.trans.adminThemeBuiltinTitle
+  if (activeAdminTheme.value === 'follow') return props.trans.adminThemeFollowTitle
+  return activeAdminTheme.value
+})
 
 const parseThemeOptionsJson = () => {
   const raw = String(props.settings?.theme_options || '').trim()
@@ -582,7 +699,7 @@ const isCurrentTheme = (theme) => {
   return props.currentThemeUrl && props.currentThemeUrl === getSelectedThemeUrl(theme)
 }
 
-const previewThemeUrl = async (themeUrl, previewingId) => {
+const previewThemeUrl = async (themeUrl, previewingId, scope = 'visitor') => {
   if (!themeUrl) {
     return
   }
@@ -592,7 +709,8 @@ const previewThemeUrl = async (themeUrl, previewingId) => {
   try {
     const result = await adminApi({
       action: 'start_theme_preview',
-      theme_url: themeUrl
+      theme_url: themeUrl,
+      scope
     }, props.selectedApiIndex)
 
     if (result.error) {
@@ -726,6 +844,61 @@ const applyCustomTheme = async () => {
   await saveThemeUrl(themeUrl, '__custom__')
 }
 
+const saveAdminThemeChoice = async (targetValue, applyingKey) => {
+  if (applyingAdminTheme.value) return
+  applyingAdminTheme.value = applyingKey
+  try {
+    const result = await adminApi({
+      action: 'save_admin_theme',
+      admin_theme: targetValue
+    }, props.selectedApiIndex)
+
+    if (result.error) {
+      showThemeMessage(props.trans[result.error] || result.error || props.trans.themeApplyFailed)
+      return
+    }
+
+    const applied = result.data?.admin_theme || targetValue
+    emit('admin-theme-applied', applied)
+    showThemeMessage(props.trans.adminThemeApplied)
+  } catch (e) {
+    showThemeMessage(e.message || props.trans.themeApplyFailed)
+  } finally {
+    applyingAdminTheme.value = ''
+  }
+}
+
+const applyAdminThemeChoice = async (choice) => {
+  if (activeAdminTheme.value === choice) return
+  await saveAdminThemeChoice(choice, choice)
+}
+
+const previewCustomAdminTheme = async () => {
+  const normalizedUrl = normalizeThemeStoreUrl(customAdminThemeUrl.value)
+  if (!normalizedUrl) {
+    showThemeMessage(props.trans.invalidAdminTheme)
+    return
+  }
+  customAdminThemeUrl.value = normalizedUrl
+  await previewThemeUrl(normalizedUrl, '__custom_admin__', 'admin')
+}
+
+const applyCustomAdminTheme = async () => {
+  const normalizedUrl = normalizeThemeStoreUrl(customAdminThemeUrl.value)
+  if (!normalizedUrl) {
+    showThemeMessage(props.trans.invalidAdminTheme)
+    return
+  }
+  customAdminThemeUrl.value = normalizedUrl
+  await saveAdminThemeChoice(normalizedUrl, '__custom__')
+}
+
+const applyStoreThemeToAdmin = async (theme) => {
+  const themeUrl = getSelectedThemeUrl(theme)
+  if (!themeUrl) return
+  await saveAdminThemeChoice(themeUrl, theme.id)
+}
+
 const clearTheme = async () => {
   await saveThemeUrl('', '__builtin__')
 }
@@ -780,6 +953,14 @@ watch(
   () => props.currentThemeUrl,
   (themeUrl) => {
     customThemeUrl.value = themeUrl || ''
+  },
+  { immediate: true }
+)
+
+watch(
+  activeAdminTheme,
+  (value) => {
+    customAdminThemeUrl.value = value.startsWith('https://github.com/') ? value : ''
   },
   { immediate: true }
 )
@@ -1120,6 +1301,129 @@ watch(
 
 .theme-card-new .theme-desc {
   -webkit-line-clamp: 4;
+}
+
+.admin-theme-section {
+  margin-bottom: 18px;
+}
+
+.admin-theme-intro {
+  margin: 0 0 12px;
+  font-size: 12px;
+  color: var(--text-secondary);
+  line-height: 1.6;
+}
+
+.admin-theme-fallback-note {
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.admin-theme-fallback-note code {
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: var(--bg-hover, rgba(255, 255, 255, 0.06));
+  color: var(--accent-green);
+}
+
+.admin-theme-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 14px;
+}
+
+.admin-theme-card {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  background: var(--bg-card);
+  overflow: hidden;
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+
+.admin-theme-card:hover,
+.admin-theme-card.active {
+  border-color: var(--accent-green);
+}
+
+.admin-theme-swatch {
+  height: 54px;
+  padding: 10px 12px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-bottom: 1px solid var(--border-color);
+}
+
+.swatch-builtin {
+  background: linear-gradient(135deg, #0a0e14 0%, #151b26 100%);
+}
+
+.swatch-builtin .swatch-dot { background: #00d4aa; }
+.swatch-builtin .swatch-bar { background: rgba(0, 212, 170, 0.28); }
+.swatch-builtin .swatch-chip { color: #00d4aa; background: rgba(0, 212, 170, 0.14); border: 1px solid rgba(0, 212, 170, 0.35); }
+
+.swatch-emerald {
+  background: radial-gradient(circle at top left, rgba(16, 185, 129, 0.28), transparent 62%), linear-gradient(135deg, #f8fafc 0%, #ffffff 100%);
+}
+
+.swatch-emerald .swatch-dot { background: #059669; }
+.swatch-emerald .swatch-bar { background: rgba(5, 150, 105, 0.22); }
+.swatch-emerald .swatch-chip { color: #047857; background: rgba(16, 185, 129, 0.14); border: 1px solid rgba(16, 185, 129, 0.35); }
+
+.swatch-follow {
+  background: linear-gradient(135deg, rgba(77, 166, 255, 0.18) 0%, rgba(16, 185, 129, 0.18) 100%);
+}
+
+.swatch-follow .swatch-dot { background: #38bdf8; }
+.swatch-follow .swatch-bar { background: rgba(56, 189, 248, 0.28); }
+.swatch-follow .swatch-chip { color: var(--text-primary); background: rgba(148, 163, 184, 0.18); border: 1px solid var(--border-color); }
+
+.swatch-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.swatch-bar {
+  height: 8px;
+  flex: 1;
+  border-radius: 999px;
+}
+
+.swatch-chip {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-family: var(--terminal-font);
+}
+
+.admin-theme-card-body {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  padding: 12px 14px;
+}
+
+.admin-theme-card-desc {
+  -webkit-line-clamp: 3;
+  flex: 1;
+}
+
+.admin-theme-active-badge {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(16, 185, 129, 0.16);
+  color: var(--accent-green);
+}
+
+.theme-tag-admin-css {
+  background: var(--accent-blue, #3b82f6);
 }
 
 </style>

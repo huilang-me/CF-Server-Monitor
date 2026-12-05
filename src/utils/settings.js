@@ -11,9 +11,12 @@ import {
   normalizeNotificationLanguagePreference
 } from '../shared/languages.js';
 
-export const APPEARANCE_FIELDS = ['site_title', 'custom_bg', 'custom_bg_mobile', 'favicon', 'custom_head', 'custom_script', 'csp_static', 'csp_api', 'display_mode', 'preferred_theme', 'default_language', 'theme_options'];
+export const APPEARANCE_FIELDS = ['site_title', 'custom_bg', 'custom_bg_mobile', 'favicon', 'custom_head', 'custom_script', 'csp_static', 'csp_api', 'display_mode', 'preferred_theme', 'default_language', 'admin_theme', 'theme_options'];
 
-export const SITE_FIELDS = ['auto_discovery', 'is_public', 'show_price', 'show_expire', 'show_tf', 'show_three_net_details', 'wss_report_enabled', 'wss_report_hours', 'frontend_ws_timeout_minutes', 'long_history_points', 'tg_notify', 'tg_bot_token', 'tg_chat_id', 'notification_timezone', 'notification_language', 'expire_notification_time', 'notification_webhook_enabled', 'notification_webhook_url', 'notification_webhook_method', 'notification_webhook_format', 'notification_webhook_headers', 'notification_webhook_body', 'notification_template', 'turnstile_enabled', 'turnstile_login_enabled', 'turnstile_site_key', 'turnstile_secret_key', 'jwt_secret', 'username', 'password', 'cloudflare_account_id', 'cloudflare_token', 'custom_ct', 'custom_cu', 'custom_cm', 'custom_bd', 'node_1', 'node_2', 'node_3', 'node_4', 'custom_ct_name', 'custom_cu_name', 'custom_cm_name', 'custom_bd_name', 'node_1_name', 'node_2_name', 'node_3_name', 'node_4_name', 'expire_reminder', 'resource_alert_rules', 'traffic_alert_threshold', 'theme_url', 'servers_optimized', 'ua', 'app_password'];
+export const BUILTIN_ADMIN_THEMES = ['builtin'];
+export const ADMIN_THEME_FOLLOW = 'follow';
+
+export const SITE_FIELDS = ['auto_discovery', 'is_public', 'show_price', 'show_expire', 'show_tf', 'show_three_net_details', 'wss_report_enabled', 'wss_report_hours', 'frontend_ws_timeout_minutes', 'long_history_points', 'tg_notify', 'tg_bot_token', 'tg_chat_id', 'notification_timezone', 'notification_language', 'expire_notification_time', 'notification_webhook_enabled', 'notification_webhook_url', 'notification_webhook_method', 'notification_webhook_format', 'notification_webhook_headers', 'notification_webhook_body', 'notification_template', 'turnstile_enabled', 'turnstile_login_enabled', 'turnstile_site_key', 'turnstile_secret_key', 'jwt_secret', 'username', 'password', 'cloudflare_account_id', 'cloudflare_token', 'cf_dns_enabled', 'cf_dns_token', 'cf_dns_reuse_cf_token', 'cf_dns_zone_id', 'cf_dns_notify', 'custom_ct', 'custom_cu', 'custom_cm', 'custom_bd', 'node_1', 'node_2', 'node_3', 'node_4', 'custom_ct_name', 'custom_cu_name', 'custom_cm_name', 'custom_bd_name', 'node_1_name', 'node_2_name', 'node_3_name', 'node_4_name', 'expire_reminder', 'resource_alert_rules', 'traffic_alert_threshold', 'theme_url', 'servers_optimized', 'ua', 'app_password'];
 
 // 导出/导入服务器时一并迁移站点与外观设置。以下字段与当前部署的环境强绑定，
 // 直接覆盖会让目标站点无法登录、探针失联或告警错位，因此既不导出也不导入：
@@ -35,6 +38,7 @@ export const SETTINGS_EXCLUDED_FIELDS = [
   'turnstile_secret_key',
   'ua',
   'app_password',
+  'cf_dns_token',
   'resource_alert_rules',
   'csp_static',
   'csp_api',
@@ -120,6 +124,7 @@ const defaults = {
   display_mode: 'ring',
   preferred_theme: 'auto',
   default_language: 'auto',
+  admin_theme: 'builtin',
   theme_options: {},
   auto_discovery: 'false',
   is_public: 'true',
@@ -151,6 +156,11 @@ const defaults = {
   jwt_secret: '',
   cloudflare_account_id: '',
   cloudflare_token: '',
+  cf_dns_enabled: 'false',
+  cf_dns_token: '',
+  cf_dns_reuse_cf_token: 'false',
+  cf_dns_zone_id: '',
+  cf_dns_notify: 'true',
   custom_ct: 'gd-ct-dualstack.ip.zstaticcdn.com',
   custom_cu: 'gd-cu-dualstack.ip.zstaticcdn.com',
   custom_cm: 'gd-cm-dualstack.ip.zstaticcdn.com',
@@ -588,6 +598,51 @@ export function normalizePreferredTheme(value, fallback = 'auto') {
   return fallback === 'dark' || fallback === 'light' ? fallback : 'auto';
 }
 
+export function normalizeGithubTreeThemeUrl(value) {
+  const raw = String(value || '').trim();
+  if (!raw) return '';
+
+  try {
+    const url = new URL(raw);
+    if (url.protocol !== 'https:' || url.hostname !== 'github.com') return '';
+    if (url.username || url.password || url.search || url.hash) return '';
+
+    const parts = url.pathname.split('/').filter(Boolean);
+    const ref = parts[3];
+    if (
+      parts.length < 4 ||
+      parts[2] !== 'tree' ||
+      !/^[A-Za-z0-9._-]+$/.test(parts[0]) ||
+      !/^[A-Za-z0-9._-]+$/.test(parts[1]) ||
+      !/^[A-Za-z0-9._-]+$/.test(ref) ||
+      parts.some(part => part === '.' || part === '..' || /[%\\]/.test(part))
+    ) {
+      return '';
+    }
+
+    return `https://github.com/${parts.join('/')}`;
+  } catch (_) {
+    return '';
+  }
+}
+
+export function validateAdminTheme(value) {
+  if (value === undefined || value === null) return 'builtin';
+  const raw = String(value).trim();
+  if (!raw) return 'builtin';
+  const lower = raw.toLowerCase();
+  if (lower === 'builtin' || lower === ADMIN_THEME_FOLLOW) {
+    return lower;
+  }
+  const normalizedUrl = normalizeGithubTreeThemeUrl(raw);
+  return normalizedUrl || null;
+}
+
+export function normalizeAdminTheme(value, fallback = 'builtin') {
+  const validated = validateAdminTheme(value);
+  return validated !== null ? validated : fallback;
+}
+
 export function normalizeDefaultLanguage(value, fallback = AUTO_LANGUAGE) {
   return normalizeLanguagePreference(value, fallback);
 }
@@ -796,6 +851,11 @@ export async function loadSiteSettings(db, options = {}) {
     result.traffic_alert_threshold = normalizeTrafficAlertThreshold(result.traffic_alert_threshold);
     result.ua = sanitizeUserAgent(result.ua);
     result.app_password = normalizeAppPassword(result.app_password);
+    result.cf_dns_enabled = normalizeBooleanSetting(result.cf_dns_enabled, defaults.cf_dns_enabled);
+    result.cf_dns_reuse_cf_token = normalizeBooleanSetting(result.cf_dns_reuse_cf_token, defaults.cf_dns_reuse_cf_token);
+    result.cf_dns_notify = normalizeBooleanSetting(result.cf_dns_notify, defaults.cf_dns_notify);
+    result.cf_dns_token = String(result.cf_dns_token ?? '').trim();
+    result.cf_dns_zone_id = String(result.cf_dns_zone_id ?? '').trim();
   } catch (e) {
     console.error('加载站点设置失败:', e);
     if (cachedSiteSettings) {
@@ -830,6 +890,9 @@ export function normalizeAppearanceOptions(options = {}) {
   }
   if ('default_language' in options) {
     options.default_language = normalizeDefaultLanguage(options.default_language);
+  }
+  if ('admin_theme' in options) {
+    options.admin_theme = normalizeAdminTheme(options.admin_theme, defaults.admin_theme);
   }
   return options;
 }
@@ -972,6 +1035,11 @@ export async function saveSiteOptions(db, updates) {
   siteOptions.traffic_alert_threshold = normalizeTrafficAlertThreshold(siteOptions.traffic_alert_threshold);
   siteOptions.ua = sanitizeUserAgent(siteOptions.ua);
   siteOptions.app_password = normalizeAppPassword(siteOptions.app_password);
+  siteOptions.cf_dns_enabled = normalizeBooleanSetting(siteOptions.cf_dns_enabled, defaults.cf_dns_enabled);
+  siteOptions.cf_dns_reuse_cf_token = normalizeBooleanSetting(siteOptions.cf_dns_reuse_cf_token, defaults.cf_dns_reuse_cf_token);
+  siteOptions.cf_dns_notify = normalizeBooleanSetting(siteOptions.cf_dns_notify, defaults.cf_dns_notify);
+  siteOptions.cf_dns_token = String(siteOptions.cf_dns_token ?? '').trim();
+  siteOptions.cf_dns_zone_id = String(siteOptions.cf_dns_zone_id ?? '').trim();
   
   await db.prepare(
     'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value'

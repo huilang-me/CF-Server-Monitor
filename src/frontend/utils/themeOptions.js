@@ -194,3 +194,21 @@ export const setMikusThemeClass = (enabled) => {
 export const applyMikusThemeOptions = (options) => {
   setMikusThemeClass(isMikusThemeEnabled(options))
 }
+
+export const ADMIN_THEME_BUILTIN = 'builtin'
+export const ADMIN_THEME_FOLLOW = 'follow'
+
+export const isAdminThemeBypassRequested = (loc = typeof window !== 'undefined' ? window.location : null) => {
+  if (!loc) return false
+  try {
+    const searchParams = new URLSearchParams(loc.search || '')
+    if (searchParams.get('adminTheme') === ADMIN_THEME_BUILTIN) return true
+    const hash = String(loc.hash || '')
+    const queryIdx = hash.indexOf('?')
+    if (queryIdx >= 0) {
+      const hashParams = new URLSearchParams(hash.slice(queryIdx + 1))
+      if (hashParams.get('adminTheme') === ADMIN_THEME_BUILTIN) return true
+    }
+  } catch (_) {}
+  return false
+}
