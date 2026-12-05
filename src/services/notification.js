@@ -650,6 +650,141 @@ async function sendCustomWebhookNotification(settings, context) {
   await fetchWithRetry(endpoint, options);
 }
 
+const SERVERCHAN_MAX_KEY_PATTERN = /^scx-([1-9][0-9]{0,19})-(.+)$/;
+const SERVERCHAN_SC3_KEY_PATTERN = /^sctp(\d+)t/;
+const SERVERCHAN_DIRECT_TURBO_KEY_PATTERN = /^SCT[^\s/:]+$/;
+
+export function buildServerChanUrl(sendkey) {
+  const key = String(sendkey ?? '').trim();
+  if (!key) {
+    throw new Error('缺少 Server酱 SendKey');
+  }
+  if (key.startsWith('scx-')) {
+    const match = key.match(SERVERCHAN_MAX_KEY_PATTERN);
+    if (!match) {
+      throw new Error('无效的 Server酱 Max SendKey 格式');
+    }
+    return `https://${match[1]}.max.ft07.com/${key}.send`;
+  }
+  if (key.startsWith('sctp')) {
+    const match = key.match(SERVERCHAN_SC3_KEY_PATTERN);
+    if (!match) {
+      throw new Error('无效的 Server酱³ SendKey 格式');
+    }
+    return `https://${match[1]}.push.ft07.com/send/${key}.send`;
+  }
+  return `https://sctapi.ftqq.com/${key}.send`;
+}
+
+function resolveOfficialServerChanUrl(rawUrl) {
+  let parsed;
+  try {
+    parsed = new URL(rawUrl);
+  } catch (_) {
+    return null;
+  }
+  const hostname = parsed.hostname.toLowerCase();
+  if (hostname === 'sctapi.ftqq.com') {
+    const sendMatch = parsed.pathname.match(/^\/([^/]+)\.send$/);
+    if (sendMatch && (sendMatch[1].startsWith('scx-') || sendMatch[1].startsWith('sctp'))) {
+      const canonical = buildServerChanUrl(sendMatch[1]);
+      return parsed.search ? `${canonical}${parsed.search}` : canonical;
+    }
+    return rawUrl;
+  }
+  if (hostname === 'max.ft07.com' || hostname.endsWith('.max.ft07.com')) {
+    const sendMatch = parsed.pathname.match(/^\/([^/]+)\.send$/);
+    if (!sendMatch || !sendMatch[1].startsWith('scx-')) {
+      throw new Error('无效的 Server酱 Max 推送地址');
+    }
+    const canonical = buildServerChanUrl(sendMatch[1]);
+    if (new URL(canonical).hostname !== hostname) {
+      throw new Error('无效的 Server酱 Max 推送地址');
+    }
+    return parsed.search ? `${canonical}${parsed.search}` : canonical;
+  }
+  if (hostname === 'push.ft07.com' || hostname.endsWith('.push.ft07.com')) {
+    const sendMatch = parsed.pathname.match(/^\/send\/([^/]+)\.send$/);
+    if (!sendMatch || !sendMatch[1].startsWith('sctp')) {
+      throw new Error('无效的 Server酱³ 推送地址');
+    }
+    const canonical = buildServerChanUrl(sendMatch[1]);
+    if (new URL(canonical).hostname !== hostname) {
+      throw new Error('无效的 Server酱³ 推送地址');
+    }
+    return parsed.search ? `${canonical}${parsed.search}` : canonical;
+  }
+  return null;
+}
+
+function isServerChanNotificationTarget(rawToken) {
+  const trimmed = String(rawToken ?? '').trim();
+  if (!trimmed) return false;
+  if (
+    trimmed.startsWith('server:') ||
+    trimmed.startsWith('scx-') ||
+    trimmed.startsWith('sctp') ||
+    SERVERCHAN_DIRECT_TURBO_KEY_PATTERN.test(trimmed)
+  ) {
+    return true;
+  }
+  if (/^https?:\/\//i.test(trimmed)) {
+    try {
+      const hostname = new URL(trimmed).hostname.toLowerCase();
+      return (
+        hostname === 'sctapi.ftqq.com' ||
+        hostname === 'max.ft07.com' ||
+        hostname.endsWith('.max.ft07.com') ||
+        hostname === 'push.ft07.com' ||
+        hostname.endsWith('.push.ft07.com')
+      );
+    } catch (_) {
+      return false;
+    }
+  }
+  return false;
+}
+
+export function resolveServerChanTarget(rawToken) {
+  const trimmed = String(rawToken ?? '').trim();
+  if (!trimmed) return null;
+
+  if (trimmed.startsWith('server:')) {
+    const target = trimmed.slice('server:'.length).trim();
+    if (!target) {
+      throw new Error('缺少 Server酱推送地址或 SendKey');
+    }
+    if (/^https?:\/\//i.test(target)) {
+      return resolveOfficialServerChanUrl(target) || target;
+    }
+    return buildServerChanUrl(target);
+  }
+
+  if (
+    trimmed.startsWith('scx-') ||
+    trimmed.startsWith('sctp') ||
+    SERVERCHAN_DIRECT_TURBO_KEY_PATTERN.test(trimmed)
+  ) {
+    return buildServerChanUrl(trimmed);
+  }
+
+  if (/^https?:\/\//i.test(trimmed)) {
+    return resolveOfficialServerChanUrl(trimmed);
+  }
+
+  return null;
+}
+
+function sanitizeServerChanErrorMessage(message, sensitiveValues = []) {
+  let text = String(message || '请求失败');
+  for (const secret of sensitiveValues) {
+    if (secret) {
+      text = text.split(secret).join('[REDACTED]');
+    }
+  }
+  return text.replace(/\b(?:scx-[^\s/]+|sctp[^\s/]+|SCT[^\s/]+)/g, '[REDACTED]');
+}
+
 // SMTP 通知复用 tg_bot_token 字段，配置以 "smtp:" 前缀协议存储（方案 A）。
 // 格式: smtp://<user>:<password>@<host>:<port>?from=<from>&to=<to1,to2>&secure=<auto|tls|starttls>
 export function isSmtpNotificationTarget(token) {
@@ -979,11 +1114,14 @@ export async function sendNotification(settings, msg, notificationContext = {}) 
     } catch (e) {
       return "企业微信通知发送失败: " + e.message;
     }
-  // Server 酱（使用 sendkey）
-  }else if(settings.tg_bot_token.includes("https://sctapi.ftqq.com/") || settings.tg_bot_token.indexOf("server:") == 0) {
-    let serverUrl = settings.tg_bot_token;
-    if(serverUrl.indexOf("server:") == 0) {
-      serverUrl = serverUrl.replace("server:", "");
+  // Server 酱（支持 Max / Server酱³ / Turbo SendKey、官方推送 URL 及 server: 前缀）
+  }else if(isServerChanNotificationTarget(settings.tg_bot_token)) {
+    const trimmedToken = String(settings.tg_bot_token).trim();
+    let serverUrl;
+    try {
+      serverUrl = resolveServerChanTarget(trimmedToken);
+    } catch (e) {
+      return "Server酱通知发送失败: " + sanitizeServerChanErrorMessage(e.message, [trimmedToken]);
     }
     try {
       await fetchWithRetry(serverUrl, {
@@ -995,7 +1133,7 @@ export async function sendNotification(settings, msg, notificationContext = {}) 
         })
       });
     } catch (e) {
-      return "Server酱通知发送失败: " + e.message;
+      return "Server酱通知发送失败: " + sanitizeServerChanErrorMessage(e.message, [serverUrl, trimmedToken]);
     }
   }else if(settings.tg_bot_token.includes("https://wxpusher.zjiecode.com/api/send/message/SPT_")) {
     const match = settings.tg_bot_token.match(/\/message\/([^/]+)/);
