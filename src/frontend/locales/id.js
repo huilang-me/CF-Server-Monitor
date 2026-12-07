@@ -412,6 +412,8 @@ export default {
   uninstallAllInstancesTip: 'Jika dicentang, semua instansi di mesin ini akan dihapus (setara dengan --all) dan nama instansi diabaikan.',
   instanceNameInvalid: 'Nama instansi hanya boleh berisi huruf, angka, garis bawah, dan tanda hubung, maksimal 32 karakter; karakter lain diabaikan',
   installVersionTip: 'Dapatkan versi terbaru dari https://github.com/huilang-me/cfsm-agent/releases',
+  pingSource: 'IP Sumber Ping',
+  pingSourceTip: 'IP sumber yang digunakan probe Ping. Kosongkan agar perutean sistem yang memilih. Hanya berlaku saat instalasi dan tidak ditimpa konfigurasi server.',
   dockerVersionTip: 'Tag image Docker, default ke latest',
   ghProxyPlaceholder: 'Langsung',
   pingNodes: 'Node Ping',

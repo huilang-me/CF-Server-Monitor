@@ -10,7 +10,7 @@ A lightweight multi-server monitoring dashboard built on Cloudflare Workers, D1,
   <a href="README-en.md">English</a>
 </p>
 
-[![Workers](https://img.shields.io/badge/Workers-2.8.8%20Beta2-f38020?style=flat-square&logo=cloudflare&logoColor=white)](version.json)
+[![Workers](https://img.shields.io/badge/Workers-2.8.8%20Beta3-f38020?style=flat-square&logo=cloudflare&logoColor=white)](version.json)
 [![GitHub Stars](https://img.shields.io/github/stars/huilang-me/CF-Server-Monitor?style=flat-square&logo=github)](https://github.com/huilang-me/CF-Server-Monitor/stargazers)
 [![GitHub Forks](https://img.shields.io/github/forks/huilang-me/CF-Server-Monitor?style=flat-square&logo=github)](https://github.com/huilang-me/CF-Server-Monitor/forks)
 [![License](https://img.shields.io/badge/License-MIT-16a34a?style=flat-square)](#license)
@@ -100,7 +100,7 @@ Core flow:
 
 Recent changes:
 
-- `2.8.8`: Login now issues a `cfsm_ua` cookie so Cloudflare security rules can let the browser through; added an App Password for third-party apps / iOS widgets to gain additional permissions and bypass Turnstile; added Passkey login; added an instance name parameter for installing multiple independent instances on the same machine(agent >= 1.1.4).
+- `2.8.8`: Login now issues a `cfsm_ua` cookie so Cloudflare security rules can let the browser through; added an App Password for third-party apps / iOS widgets to gain additional permissions and bypass Turnstile; added Passkey login; added an instance name parameter for installing multiple independent instances on the same machine(agent >= 1.1.4); added a Ping source IP (`-ping_source`) field to the copy-install dialog.
 - `2.8.7`: Optimized scheduled task logic to reduce CPU usage and avoid exceeding free-tier limits. `/update` now enforces a 512KB body limit and returns 413 beyond it; Agent WSS connections for deleted servers are closed within 2 minutes; WSS reports now validate frame size and authenticated sessions survive transient D1 errors; batched samples keep only the latest 300. Added a server-side auto-discovery mechanism to automatically bind the server ID. Add custom User-Agent.Import and export include settings options. Resource alerts now support TCP/UDP connection counts. When no public IP is reported, fall back to the request header's source address.
 - `2.8.6`: WSS frontend subscription with 250ms batch reporting, added SMTP notification channel, added monthly traffic threshold alert, removed legacy database compatibility, added Docker installation method.
 - `2.8.5`: Added custom Ping node names, ICMP mode, optimized WSS response logic, API interface optimization, and optimized frontend. Also added 4 default Ping nodes.
@@ -204,7 +204,7 @@ https://your-worker-domain/admin?edit=<serverId>
 1. Open `/admin#/admin`.
 2. Enter a server name.
 3. Add the server.
-4. Click the copy button, choose the target system and Agent version.
+4. Click the copy button, choose the target system and Agent version. On Linux you can also choose the installation user and optionally set a Ping source IP.
 5. Run the generated command on the target server.
 
 For larger fleets you can enable **Auto Discovery** under Settings → Site Settings: install the Agent without `-id` and the server is created automatically on the first report. The name comes from `-name`, or the client IP (`CF-Connecting-IP`) when omitted. An existing server with the same name is never reused: the server rejects that report with 404 and the agent logs a hint and exits instead. New servers may take up to 2 minutes to appear on the dashboard; creation failures, or a server that does not have Auto Discovery enabled, also log a single hint and exit without retrying, notifying, or leaving any marker file behind. The switch is off by default.
@@ -244,6 +244,7 @@ See [cfsm-agent](https://github.com/huilang-me/cfsm-agent) for full install path
 | `-secret` | Agent reporting secret; must match `API_SECRET` | Required |
 | `-url` | Worker reporting URL | Required |
 | `-instance` | Instance name; allows multiple independent instances on one machine | Empty (default instance) |
+| `-ping_source` | Source IP used for ping probes; set only via install arguments, never overridden by server-side config | Empty (system routing) |
 | `-collect_interval` | Local collection interval; `0` disables extra sampling | `0` |
 | `-interval` | Reporting interval in seconds | `60` |
 | `-ct` / `-cu` / `-cm` / `-bd` | Custom network quality test nodes, supports `host[:port]` | Built-in nodes |
@@ -252,6 +253,19 @@ See [cfsm-agent](https://github.com/huilang-me/cfsm-agent) for full install path
 | `-tx_correction` | Upload traffic correction in GB | Empty |
 
 `-collect_interval` controls local sampling. `-interval` controls reporting frequency. Shorter intervals increase Workers requests and D1 writes.
+
+### Ping Source IP (Optional)
+
+The admin "copy install command" dialog provides a "Ping Source IP" field, which maps to the `-ping_source=IP` install argument. Leave it empty to keep the previous behavior and let the system routing choose the source IP.
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/huilang-me/cfsm-agent/main/install.sh | sh -s -- install -id=<server-id> -secret='<API_SECRET>' -url=https://<your-worker>/update -ping_source=192.0.2.10
+```
+
+- The IP must already be configured on the machine and may be IPv4 or IPv6. Both TCP and ICMP probes bind to that source address, and DNS resolution filters targets by address family to avoid dual-stack hostnames resolving to the wrong family.
+- When set, the reported IP is that address itself (public IP lookup is skipped). Only the matching address family is reported and the other is left empty (shown as `0` in the dashboard), so the server cannot identify a node by an address that differs from the actual probe source.
+- The value is written only from install arguments. It is excluded from the server config MD5 comparison and is never overwritten by server-side config; to change it, re-run the install command with the new `-ping_source`.
+- Requires an Agent version that supports this argument (`v1.1.5` or later). The Docker container entrypoint does not read this value, so the field is hidden when Docker is selected.
 
 ### Multiple Instances
 

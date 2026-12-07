@@ -31,9 +31,7 @@
             @input="$emit('update:install-version', $event.target.value)"
           >
         </div>
-      </div>
 
-      <div v-if="targetOs !== 'docker'" class="form-row">
         <div v-if="targetOs === 'linux'" class="form-group flex-1">
           <label class="form-label">
             {{ trans.installMode }}
@@ -44,8 +42,10 @@
             <option value="cfsm-user">{{ trans.installModeCfsmUser }}</option>
           </select>
         </div>
+      </div>
 
-        <div v-if="targetOs !== 'docker'" class="form-group flex-1">
+      <div v-if="targetOs !== 'docker'" class="form-row">
+        <div class="form-group flex-1">
           <label class="form-label">
             {{ trans.ghProxy }}
             <HelpTooltip :text="trans.ghProxyTip" />
@@ -78,6 +78,20 @@
             @input="$emit('update:install-instance', $event.target.value)"
           >
           <p v-if="instanceHasInvalidChars" class="text-red text-sm">{{ trans.instanceNameInvalid }}</p>
+        </div>
+
+        <div class="form-group flex-1">
+          <label class="form-label">
+            {{ trans.pingSource }}
+            <HelpTooltip :text="trans.pingSourceTip" />
+          </label>
+          <input
+            type="text"
+            :value="pingSource"
+            class="form-input"
+            placeholder="192.0.2.10"
+            @input="$emit('update:ping-source', $event.target.value)"
+          >
         </div>
       </div>
 
@@ -179,6 +193,7 @@ const props = defineProps({
   installGhProxy: { type: String, default: '' },
   installVersion: { type: String, default: '' },
   installInstance: { type: String, default: '' },
+  pingSource: { type: String, default: '' },
   collectInterval: { type: [Number, String], default: 0 },
   reportInterval: { type: [Number, String], default: 60 },
   wssReportInterval: { type: [Number, String], default: 2 },
@@ -206,7 +221,8 @@ const emit = defineEmits([
   'update:install-mode',
   'update:install-gh-proxy',
   'update:install-version',
-  'update:install-instance'
+  'update:install-instance',
+  'update:ping-source'
 ])
 
 const CUSTOM_GH_PROXY_VALUE = '__custom__'

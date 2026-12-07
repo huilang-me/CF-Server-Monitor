@@ -412,6 +412,8 @@ export default {
   uninstallAllInstancesTip: 'チェックするとこのマシンのすべてのインスタンスをアンインストールし（--all と同等）、インスタンス名は無視されます。',
   instanceNameInvalid: 'インスタンス名に使用できるのは英字、数字、アンダースコア、ハイフンのみで、最大 32 文字です。他の文字は無視されます',
   installVersionTip: '最新版は https://github.com/huilang-me/cfsm-agent/releases から取得してください',
+  pingSource: 'Ping 送信元 IP',
+  pingSourceTip: 'Ping 探測にバインドする送信元 IP。空欄ならシステムのルーティングが自動選択します。インストール時のみ指定され、サーバー設定では上書きされません。',
   dockerVersionTip: 'Docker イメージタグ。デフォルトは latest',
   ghProxyPlaceholder: '直接接続',
   pingNodes: 'Ping ノード',

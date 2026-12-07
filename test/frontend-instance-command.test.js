@@ -187,6 +187,41 @@ test('custom install command: windows uses the instance flag and PowerShell quot
   )
 })
 
+test('custom install command: ping_source is emitted and trimmed when specified', () => {
+  assert.equal(
+    buildCustomInstallCommand({
+      host: HOST,
+      serverId: SERVER_ID,
+      secret: SECRET,
+      pingSource: '  192.0.2.10  '
+    }),
+    `curl -fsSL '${RAW_BASE}/install.sh' | sh -s -- install -ping_source='192.0.2.10' ` +
+      `-id=${SERVER_ID} -secret='${SECRET}' -url=${HOST}/update -auto_update=0`
+  )
+})
+
+test('custom install command: windows quotes IPv6 ping_source for PowerShell', () => {
+  assert.equal(
+    buildCustomInstallCommand({
+      host: HOST,
+      serverId: SERVER_ID,
+      secret: SECRET,
+      targetOs: 'windows',
+      pingSource: '2001:db8::1'
+    }),
+    '$script = "$env:TEMP\\install-cf-probe.ps1"; Invoke-WebRequest -Uri ' +
+      `'${RAW_BASE}/install.ps1' -OutFile $script -UseBasicParsing; ` +
+      `PowerShell -ExecutionPolicy Bypass -File $script install -ping_source='2001:db8::1' ` +
+      `-id='${SERVER_ID}' -secret='${SECRET}' -url='${HOST}/update' -auto_update='0'`
+  )
+})
+
+test('custom install command: blank ping_source is omitted and docker ignores it', () => {
+  const base = { host: HOST, serverId: SERVER_ID, secret: SECRET }
+  assert.ok(!buildCustomInstallCommand({ ...base, pingSource: '   ' }).includes('ping_source'))
+  assert.ok(!buildCustomInstallCommand({ ...base, targetOs: 'docker', pingSource: '192.0.2.10' }).includes('PING_SOURCE'))
+})
+
 test('custom install command: docker ignores the instance name', () => {
   const expected = [
     'docker run -d --name cf-probe --restart=unless-stopped --network=host --pid=host --cap-drop=ALL --cap-add=NET_RAW \\',
@@ -263,6 +298,13 @@ test('all three command modals surface invalid instance name feedback', () => {
     assert.match(source, /text-red text-sm/, `${modal} warning should use the defined red text class`)
     assert.doesNotMatch(source, /text-danger/, `${modal} should not use the undefined text-danger class`)
   }
+})
+
+test('copy command modal exposes the ping_source input and its update event', () => {
+  const source = readSource('src/frontend/views/admin/components/CopyCommandModal.vue')
+  assert.match(source, /trans\.pingSource/, 'the input label should use the localized ping source text')
+  assert.match(source, /update:ping-source/, 'the input should emit its value to index.vue')
+  assert.match(source, /pingSource:\s*\{\s*type: String/, 'the modal should declare the pingSource prop')
 })
 
 test('copy command modal hides the instance field when Docker is selected', () => {

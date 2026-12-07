@@ -412,6 +412,8 @@ export default {
   uninstallAllInstancesTip: '勾選後卸載本機所有實例（等同 --all），此時會忽略實例名稱。',
   instanceNameInvalid: '實例名稱僅支援字母、數字、底線與連字號，最多 32 個字元，其他字元會被忽略',
   installVersionTip: '透過 https://github.com/huilang-me/cfsm-agent/releases 取得版本號',
+  pingSource: '探測源 IP',
+  pingSourceTip: '指定 Ping 探測綁定的來源 IP；留空則由系統路由自動選擇。僅安裝時生效，不受服務端設定覆蓋。',
   dockerVersionTip: 'Docker 映像標籤（tag），預設 latest',
   ghProxyPlaceholder: '海外直連即可',
   pingNodes: 'Ping 節點',

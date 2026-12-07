@@ -412,6 +412,8 @@ export default {
   uninstallAllInstancesTip: 'Si se marca, desinstala todas las instancias de esta máquina (equivalente a --all) e ignora el nombre de instancia.',
   instanceNameInvalid: 'Los nombres de instancia solo permiten letras, dígitos, guiones bajos y guiones, hasta 32 caracteres; se ignoran los demás caracteres',
   installVersionTip: 'Obtén la última versión en https://github.com/huilang-me/cfsm-agent/releases',
+  pingSource: 'IP de origen de Ping',
+  pingSourceTip: 'IP de origen enlazada a las sondas Ping. Déjalo vacío para que el enrutamiento del sistema elija una dirección. Solo se aplica al instalar; la configuración del servidor no la sobrescribe.',
   dockerVersionTip: 'Tag de la imagen Docker; por defecto, latest',
   ghProxyPlaceholder: 'Directo',
   pingNodes: 'Nodos de Ping',
