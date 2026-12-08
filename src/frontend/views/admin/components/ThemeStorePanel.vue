@@ -100,54 +100,66 @@
     </div>
 
     <div class="settings-section">
-      <div class="section-title"><span>▸</span> {{ trans.visitorThemeSectionTitle }}</div>
+      <div class="section-title theme-store-heading"><span>▸</span> {{ trans.visitorThemeSectionTitle }}</div>
 
-      <div class="warning-box mb-4">
-        <div class="flex-center-gap-sm">
-          <span class="warning-icon text-xl">⚠️</span>
-          <span style="color: var(--accent-yellow); font-weight: 600;">{{ trans.themeStoreWarning }}</span>
-        </div>
-        <p class="text-secondary text-sm mt-2" style="line-height: 1.6;">{{ trans.themeStoreWarningDesc }}</p>
-      </div>
-
-      <div class="theme-store-toolbar mb-4">
-        <div class="theme-current">
-          <span class="theme-current-label">{{ trans.currentTheme }}</span>
-          <span class="theme-current-value">{{ currentThemeLabel }}</span>
+      <!-- 第三方主题安全提示 -->
+      <div class="warning-box theme-warning mb-4">
+        <span class="theme-warning-icon">⚠️</span>
+        <div class="theme-warning-text">
+          <span class="theme-warning-title">{{ trans.themeStoreWarning }}</span>
+          <span class="theme-warning-desc">{{ trans.themeStoreWarningDesc }}</span>
         </div>
       </div>
 
-      <div class="theme-custom mb-4">
-        <div class="theme-custom-header">
-          <div>
-            <div class="theme-custom-title">{{ trans.customThemeUrl }}</div>
-            <div class="theme-custom-desc">{{ trans.customThemeUrlDesc }}</div>
+      <!-- 当前使用的主题 -->
+      <div class="theme-current-card mb-4">
+        <div class="theme-current-thumb">
+          <img
+            v-if="currentThemeInfo.cover"
+            :src="currentThemeInfo.cover"
+            :alt="currentThemeLabel"
+            class="theme-current-cover"
+            @error="handleCoverError"
+          >
+          <svg
+            v-else
+            class="theme-current-placeholder"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.5"
+            aria-hidden="true"
+          >
+            <rect x="3" y="4" width="18" height="14" rx="2"></rect>
+            <path d="M8 21h8M12 18v3"></path>
+          </svg>
+        </div>
+        <div class="theme-current-main">
+          <div class="theme-current-title-row">
+            <span class="theme-current-name">{{ currentThemeLabel }}</span>
+            <span class="theme-inuse-badge">● {{ trans.themeStoreInUse }}</span>
+          </div>
+          <div class="theme-current-meta">
+            <span>{{ currentThemeInfo.builtin ? trans.builtinTheme : trans.themeStoreSourceGithub }}</span>
+            <span v-if="currentThemeInfo.commit" class="theme-current-commit">Commit: {{ currentThemeInfo.commit }}</span>
+            <span v-if="currentThemeInfo.githubUrl" class="theme-current-source-group">
+              <a
+                :href="currentThemeInfo.githubUrl"
+                class="theme-current-source-link"
+                target="_blank"
+                rel="noopener noreferrer"
+              >↗ GitHub</a>
+              <span class="theme-current-hint">{{ trans.themeStoreStarTip }}</span>
+            </span>
           </div>
         </div>
-        <div class="theme-custom-form">
-          <input
-            v-model.trim="customThemeUrl"
-            type="text"
-            class="form-input"
-            placeholder="https://github.com/Author/theme/tree/commitid"
-            @keyup.enter="applyCustomTheme"
-          >
+        <div v-if="canResetToDefault" class="theme-current-actions">
           <button
-            @click="previewCustomTheme"
-            class="btn"
-            :disabled="!customThemeUrl || previewingThemeId === '__custom__'"
-          >👁 {{ previewingThemeId === '__custom__' ? trans.saving : trans.preview }}</button>
-          <button
-            @click="applyCustomTheme"
+            type="button"
             class="btn btn-primary"
-            :disabled="!customThemeUrl || applyingThemeId === '__custom__'"
-          >⇄ {{ applyingThemeId === '__custom__' ? trans.saving : trans.applyCustomTheme }}</button>
-          <button
-            v-if="currentThemeUrl"
-            @click="clearTheme"
-            class="btn"
             :disabled="applyingThemeId === '__builtin__'"
-          >↩ {{ trans.useBuiltinTheme }}</button>
+            @click="clearTheme"
+          >↩ {{ trans.themeStoreSwitchDefault }}</button>
         </div>
       </div>
 
@@ -164,10 +176,39 @@
         <button @click="loadThemes" class="btn btn-lg mt-2">↻ {{ trans.refresh }}</button>
       </div>
 
+      <!-- 主题列表工具栏 -->
+      <div class="theme-list-toolbar mb-4">
+        <div class="theme-list-toolbar-row">
+          <h2 class="theme-list-title">{{ trans.themeStoreThemeList }}</h2>
+          <span class="theme-list-count">{{ visibleThemes.length }} / {{ themes.length }}</span>
+        </div>
+        <div class="theme-list-toolbar-row theme-list-controls">
+          <div class="sort-control">
+            <span class="sort-label">★ {{ trans.themeStoreSortByStars }}</span>
+            <button
+              type="button"
+              class="sort-switch"
+              :class="{ on: sortByStars }"
+              role="switch"
+              :aria-checked="sortByStars ? 'true' : 'false'"
+              :aria-label="trans.themeStoreSortByStars"
+              @click="sortByStars = !sortByStars"
+            ><span class="sort-switch-knob"></span></button>
+          </div>
+          <input
+            v-model.trim="themeSearch"
+            type="search"
+            class="form-input theme-search"
+            :placeholder="trans.themeStoreSearch"
+          >
+        </div>
+      </div>
+
       <div class="theme-grid">
-        <div class="theme-card" :class="{ active: isMikusThemeActive }">
+        <div v-if="!themeSearch" class="theme-card" :class="{ active: isMikusThemeActive }">
           <div class="theme-cover-wrap theme-cover-wrap-mikus">
             <img src="/mikus/loli.gif" alt="Mikus" class="theme-cover theme-cover-mikus" />
+            <span v-if="isMikusThemeActive" class="theme-active-badge">● {{ trans.themeStoreInUse }}</span>
           </div>
           <div class="theme-info">
             <div class="theme-header">
@@ -178,7 +219,6 @@
             </div>
             <p class="theme-desc">{{ mikusThemeDescription }}</p>
             <div class="theme-author">by mikus-loli</div>
-            <div class="theme-space"></div>
             <div class="theme-actions">
               <button
                 @click="enableMikusTheme"
@@ -197,14 +237,24 @@
           </div>
         </div>
 
-        <div v-for="theme in themes" :key="theme.id" class="theme-card" :class="{ active: isCurrentTheme(theme) }">
+        <div v-for="theme in visibleThemes" :key="theme.id" class="theme-card" :class="{ active: isCurrentTheme(theme) }">
           <div class="theme-cover-wrap">
             <img :src="theme.cover" :alt="theme.title" class="theme-cover" @error="handleCoverError" />
+            <span v-if="isCurrentTheme(theme)" class="theme-active-badge">● {{ trans.themeStoreInUse }}</span>
           </div>
           <div class="theme-info">
             <div class="theme-header">
               <h3 class="theme-title">{{ theme.title }}</h3>
               <span v-if="getSelectedVersion(theme)" class="theme-version">{{ getVersionBadge(getSelectedVersion(theme)) }}</span>
+              <a
+                v-if="getSafeExternalUrl(theme.url)"
+                :href="getSafeExternalUrl(theme.url)"
+                class="theme-stars"
+                :title="trans.themeStoreStarTip"
+                target="_blank"
+                rel="noopener noreferrer"
+              ><span class="star-ico">★</span><span class="star-count">{{ getStars(theme.stars) }}</span></a>
+              <span v-else class="theme-stars" :title="trans.themeStoreStarTip"><span class="star-ico">★</span><span class="star-count">{{ getStars(theme.stars) }}</span></span>
             </div>
             <div v-if="(theme.tags && theme.tags.length) || theme.supports_admin || theme.supports_admin_html" class="theme-tags">
               <span v-if="theme.supports_admin || theme.supports_admin_html" class="theme-tag theme-tag-admin-css">{{ trans.adminThemeSupportsGen2 }}</span>
@@ -212,12 +262,12 @@
             </div>
             <p v-if="getThemeDescription(theme)" class="theme-desc">{{ getThemeDescription(theme) }}</p>
             <div v-if="theme.author" class="theme-author">by {{ theme.author }}</div>
-            
+
             <!-- 版本选择 -->
             <div v-if="theme.versions && theme.versions.length > 0" class="theme-version-selector">
               <label class="version-label">{{ trans.version }}</label>
-              <select 
-                :value="selectedVersions[theme.id] || 0" 
+              <select
+                :value="selectedVersions[theme.id] || 0"
                 @change="selectVersion(theme.id, $event.target.value)"
                 class="version-select"
               >
@@ -267,7 +317,9 @@
           </div>
         </div>
 
-        <div class="theme-card theme-card-new">
+        <div v-if="themeSearch && !visibleThemes.length" class="theme-empty">{{ trans.themeStoreNoResults }}</div>
+
+        <div v-if="!themeSearch" class="theme-card theme-card-new">
           <div class="theme-cover-wrap theme-cover-wrap-new">
             <div class="theme-new-cover">
               <div class="theme-new-plus">+</div>
@@ -282,12 +334,55 @@
               <h3 class="theme-title">{{ trans.themeStoreCreateTitle }}</h3>
             </div>
             <p class="theme-desc">{{ trans.themeStoreCreateDesc }}</p>
-            <div class="theme-space"></div>
             <div class="theme-actions">
               <a :href="THEME_DEV_DOC_URL" target="_blank" rel="noopener noreferrer" class="btn btn-sm">↗ {{ trans.themeStoreDevDoc }}</a>
               <a :href="THEME_AI_PROMPT_URL" target="_blank" rel="noopener noreferrer" class="btn btn-sm">↗ {{ trans.themeStoreAiPrompt }}</a>
               <a :href="THEME_SUBMIT_URL" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-primary">↗ {{ trans.themeStoreSubmit }}</a>
             </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 自定义主题 URL（默认折叠） -->
+      <div class="theme-custom" :class="{ open: customExpanded }">
+        <button
+          type="button"
+          class="theme-custom-toggle"
+          :aria-expanded="customExpanded ? 'true' : 'false'"
+          @click="customExpanded = !customExpanded"
+        >
+          <span class="theme-custom-chevron">▸</span>
+          <span class="theme-custom-toggle-text">
+            <span class="theme-custom-title">{{ trans.customThemeUrl }}</span>
+            <span class="theme-custom-summary">{{ trans.customThemeUrlShortDesc }}</span>
+          </span>
+        </button>
+        <div v-show="customExpanded" class="theme-custom-body">
+          <div class="theme-custom-desc">{{ trans.customThemeUrlDesc }}</div>
+          <div class="theme-custom-form">
+            <input
+              v-model.trim="customThemeUrl"
+              type="text"
+              class="form-input"
+              placeholder="https://github.com/Author/theme/tree/commitid"
+              @keyup.enter="applyCustomTheme"
+            >
+            <button
+              @click="previewCustomTheme"
+              class="btn"
+              :disabled="!customThemeUrl || previewingThemeId === '__custom__'"
+            >👁 {{ previewingThemeId === '__custom__' ? trans.saving : trans.preview }}</button>
+            <button
+              @click="applyCustomTheme"
+              class="btn btn-primary"
+              :disabled="!customThemeUrl || applyingThemeId === '__custom__'"
+            >⇄ {{ applyingThemeId === '__custom__' ? trans.saving : trans.applyCustomTheme }}</button>
+            <button
+              v-if="currentThemeUrl"
+              @click="clearTheme"
+              class="btn"
+              :disabled="applyingThemeId === '__builtin__'"
+            >↩ {{ trans.useBuiltinTheme }}</button>
           </div>
         </div>
       </div>
@@ -328,6 +423,9 @@ const themes = ref([])
 const loading = ref(false)
 const loaded = ref(false)
 const error = ref('')
+const sortByStars = ref(false)
+const themeSearch = ref('')
+const customExpanded = ref(false)
 const applyingThemeId = ref('')
 const applyingAdminTheme = ref('')
 const previewingThemeId = ref('')
@@ -357,9 +455,74 @@ const parseThemeOptionsJson = () => {
 }
 
 const isMikusThemeActive = computed(() => isMikusThemeEnabled(parseThemeOptionsJson()))
-const currentThemeLabel = computed(() => isMikusThemeActive.value ? 'Mikus' : (props.currentThemeUrl || props.trans.builtinTheme))
+
+const getStars = (value) => {
+  const stars = Number(value)
+  return Number.isFinite(stars) && stars >= 0 ? stars : 0
+}
+
+const getCommitId = (value) => {
+  const commit = String(value || '').trim()
+  return /^[a-f0-9]{40}$/i.test(commit) ? commit.slice(0, 7) : ''
+}
+
+// 当前主题信息卡：名称、来源、Commit、缩略图与 GitHub 入口全部由现有数据派生，
+// 不再展示冗长的完整 URL。
+const currentThemeInfo = computed(() => {
+  if (isMikusThemeActive.value) {
+    return { name: 'Mikus', cover: '/mikus/loli.gif', builtin: true, commit: '', githubUrl: '' }
+  }
+
+  const themeUrl = String(props.currentThemeUrl || '').trim()
+  if (!themeUrl) {
+    return { name: props.trans.builtinTheme, cover: '', builtin: true, commit: '', githubUrl: '' }
+  }
+
+  const source = getGithubRepoParts({ url: themeUrl })
+  const matched = themes.value.find(theme => isCurrentTheme(theme)) || themes.value.find(theme => {
+    const target = getGithubRepoParts(theme)
+    return !!(source && target && source.owner === target.owner && source.repo === target.repo)
+  })
+  const selectedVersion = matched ? getSelectedVersion(matched) : null
+
+  return {
+    name: matched?.title || source?.repo || props.trans.builtinTheme,
+    cover: matched?.cover || '',
+    builtin: false,
+    commit: getCommitId(source?.ref) || getCommitId(selectedVersion?.commitId),
+    githubUrl: source
+      ? `https://github.com/${source.owner}/${source.repo}`
+      : (matched ? getSafeExternalUrl(matched.url) : getSafeExternalUrl(themeUrl))
+  }
+})
+
+const currentThemeLabel = computed(() => currentThemeInfo.value.name)
+const canResetToDefault = computed(() => !!props.currentThemeUrl || isMikusThemeActive.value)
 const mikusThemeTags = computed(() => [props.trans.mikusThemeTagBuiltin, 'Mikus', props.trans.mikusThemeTagSakura])
 const mikusThemeDescription = computed(() => props.trans.mikusThemeDescription)
+
+const themeMatchesSearch = (theme) => {
+  const query = String(themeSearch.value || '').trim().toLocaleLowerCase()
+  if (!query) return true
+
+  const searchable = [
+    theme.title,
+    theme.id,
+    theme.author,
+    getThemeDescription(theme),
+    ...(Array.isArray(theme.tags) ? theme.tags : []),
+    getSafeExternalUrl(theme.url)
+  ].filter(Boolean).join(' ').toLocaleLowerCase()
+  return searchable.includes(query)
+}
+
+// 默认保持主题 JSON 的原始顺序；开启开关后沿用现有 stars 字段降序排列。
+// 主题数据没有更新时间字段，因此不提供“最近更新”，避免伪造排序依据。
+const visibleThemes = computed(() => {
+  const filtered = themes.value.filter(themeMatchesSearch)
+  if (!sortByStars.value) return filtered
+  return [...filtered].sort((a, b) => getStars(b.stars) - getStars(a.stars))
+})
 
 // Derive the appearance payload from the shared APPEARANCE_FIELDS constant so it
 // always stays in sync with the backend. The theme store re-sends appearance on
@@ -668,9 +831,9 @@ const getGithubRepoParts = (theme) => {
   try {
     const parsed = new URL(url)
     if (parsed.hostname !== 'github.com') return null
-    const [owner, repo] = parsed.pathname.split('/').filter(Boolean)
+    const [owner, repo, tree, ref] = parsed.pathname.split('/').filter(Boolean)
     if (!owner || !repo) return null
-    return { owner, repo: repo.replace(/\.git$/i, '') }
+    return { owner, repo: repo.replace(/\.git$/i, ''), ref: tree === 'tree' ? (ref || '') : '' }
   } catch (_) {
     return null
   }
@@ -773,7 +936,9 @@ const saveThemeUrl = async (themeUrl, applyingId) => {
 
     emit('theme-applied', themeUrl)
     emit('theme-options-applied', themeOptions)
-    showThemeMessage(props.trans.themeApplied)
+    showThemeMessage(
+      getSafeExternalUrl(themeUrl) ? props.trans.themeAppliedStarTip : props.trans.themeApplied
+    )
   } catch (e) {
     showThemeMessage(e.message || props.trans.themeApplyFailed)
   } finally {
@@ -975,10 +1140,43 @@ watch(
   padding: 40px 0;
 }
 
-.theme-store-toolbar {
+/* 安全提示：单行内完成图标 / 标题 / 说明的层级，减少高度 */
+.theme-warning {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 8px 12px;
+}
+
+.theme-warning-icon {
+  flex: none;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.theme-warning-text {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  min-width: 0;
+}
+
+.theme-warning-title {
+  color: var(--accent-yellow);
+  font-weight: 600;
+  font-size: 12px;
+}
+
+.theme-warning-desc {
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+/* 当前主题信息卡 */
+.theme-current-card {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 12px;
   padding: 10px 12px;
   border: 1px solid var(--border-color);
@@ -986,18 +1184,248 @@ watch(
   background: var(--bg-card);
 }
 
-.theme-custom {
-  padding: 12px;
+.theme-current-thumb {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 96px;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border-radius: 4px;
+  background: var(--bg-secondary);
+}
+
+.theme-current-cover {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.theme-current-placeholder {
+  width: 28px;
+  height: 28px;
+  color: var(--text-secondary);
+  opacity: 0.55;
+}
+
+.theme-current-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.theme-current-title-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.theme-current-name {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+
+.theme-inuse-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border: 1px solid var(--accent-green);
+  border-radius: 999px;
+  color: var(--accent-green);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.theme-current-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  color: var(--text-secondary);
+}
+
+.theme-current-commit {
+  font-family: var(--terminal-font);
+}
+
+.theme-current-source-group {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  min-width: 0;
+}
+
+.theme-current-source-link {
+  color: var(--accent-green);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.theme-current-source-link:hover {
+  text-decoration: underline;
+}
+
+.theme-current-hint {
+  color: var(--text-secondary);
+  opacity: 0.8;
+}
+
+.theme-current-actions {
+  flex: none;
+  display: flex;
+  align-items: center;
+}
+
+.theme-current-actions .btn {
+  white-space: nowrap;
+}
+
+/* 主题列表工具栏 */
+.theme-list-toolbar {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px 12px;
   border: 1px solid var(--border-color);
   border-radius: 6px;
   background: var(--bg-card);
 }
 
-.theme-custom-header {
+.theme-list-toolbar-row {
   display: flex;
+  align-items: center;
   justify-content: space-between;
   gap: 12px;
-  margin-bottom: 10px;
+}
+
+.theme-list-controls {
+  justify-content: flex-start;
+  gap: 8px;
+}
+
+.theme-list-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.theme-list-count {
+  font-family: var(--terminal-font);
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.theme-search {
+  flex: 1;
+  max-width: 360px;
+}
+
+.sort-control {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+}
+
+.sort-label {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.sort-switch {
+  position: relative;
+  width: 34px;
+  height: 18px;
+  padding: 0;
+  border: 1px solid var(--border-color);
+  border-radius: 999px;
+  background: var(--bg-secondary);
+  cursor: pointer;
+  transition: background 0.2s, border-color 0.2s;
+}
+
+.sort-switch.on {
+  background: var(--accent-green);
+  border-color: var(--accent-green);
+}
+
+.sort-switch-knob {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--text-secondary);
+  transition: transform 0.2s, background 0.2s;
+}
+
+.sort-switch.on .sort-switch-knob {
+  transform: translateX(16px);
+  background: #fff;
+}
+
+.sort-switch:focus-visible {
+  outline: 2px solid var(--accent-green);
+  outline-offset: 2px;
+}
+
+/* 自定义主题 URL：默认折叠 */
+.theme-custom {
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+  background: var(--bg-card);
+  overflow: hidden;
+}
+
+.theme-custom-toggle {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 10px 12px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.theme-custom-toggle:hover {
+  background: var(--bg-hover);
+}
+
+.theme-custom-toggle:focus-visible {
+  outline: 2px solid var(--accent-green);
+  outline-offset: -2px;
+}
+
+.theme-custom-chevron {
+  flex: none;
+  color: var(--accent-green);
+  font-size: 12px;
+  transition: transform 0.15s ease;
+}
+
+.theme-custom.open .theme-custom-chevron {
+  transform: rotate(90deg);
+}
+
+.theme-custom-toggle-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
 }
 
 .theme-custom-title {
@@ -1006,62 +1434,41 @@ watch(
   color: var(--text-primary);
 }
 
-.theme-custom-desc {
-  margin-top: 4px;
+.theme-custom-summary {
   font-size: 12px;
   color: var(--text-secondary);
+}
+
+.theme-custom-body {
+  padding: 0 12px 12px;
+}
+
+.theme-custom-desc {
+  margin-bottom: 10px;
+  font-size: 12px;
   line-height: 1.5;
-  word-wrap: break-word;
-  overflow-wrap: break-word;
-  word-break: break-word;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
 }
 
 .theme-custom-form {
   display: flex;
-  gap: 8px;
   align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
 .theme-custom-form .form-input {
-  flex: 1;
-  min-width: 180px;
-}
-
-@media (max-width: 720px) {
-  .theme-store-toolbar,
-  .theme-custom-form {
-    align-items: stretch;
-    flex-direction: column;
-  }
-
-  .theme-custom-form .btn {
-    width: 100%;
-  }
-}
-
-.theme-current {
+  flex: 1 1 280px;
   min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
 }
 
-.theme-current-label {
-  font-size: 11px;
-  color: var(--text-secondary);
-}
-
-.theme-current-value {
-  font-size: 12px;
-  color: var(--text-primary);
-  font-family: var(--terminal-font);
-  word-break: break-all;
-}
-
+/* 主题网格与卡片 */
 .theme-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
-  gap: 16px;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
+  gap: 14px;
+  margin-bottom: 16px;
 }
 
 .theme-card {
@@ -1071,31 +1478,25 @@ watch(
   border: 1px solid var(--border-color);
   border-radius: 6px;
   overflow: hidden;
-  transition: border-color 0.2s, box-shadow 0.2s;
+  transition: border-color 0.2s, background 0.2s;
 }
 
 .theme-card:hover {
-  border-color: var(--accent-green);
-  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.3);
+  border-color: var(--border-active);
+  background: var(--bg-hover);
 }
 
 .theme-card.active {
   border-color: var(--accent-green);
 }
 
-.theme-space {
-  flex: 1;
-}
-
 .theme-cover-wrap {
+  position: relative;
   width: 100%;
   aspect-ratio: 16 / 9;
   overflow: hidden;
-  background: var(--bg-secondary, #1a1a2e);
-}
-
-.theme-cover-wrap-mikus {
-  background: linear-gradient(135deg, rgba(255, 183, 197, 0.18), rgba(77, 166, 255, 0.12));
+  background: var(--bg-secondary);
+  border-bottom: 1px solid var(--border-color);
 }
 
 .theme-cover {
@@ -1105,6 +1506,23 @@ watch(
   display: block;
 }
 
+.theme-active-badge {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  padding: 3px 8px;
+  border: 1px solid var(--accent-green);
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.65);
+  color: var(--accent-green);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.theme-cover-wrap-mikus {
+  background: linear-gradient(135deg, rgba(255, 183, 197, 0.18), rgba(77, 166, 255, 0.12));
+}
+
 .theme-cover-mikus {
   object-fit: contain;
   padding: 14px;
@@ -1112,56 +1530,81 @@ watch(
 
 .theme-info {
   display: flex;
-  flex-direction: column;
-  padding: 12px 14px;
   flex: 1;
+  flex-direction: column;
+  padding: 12px;
 }
 
 .theme-header {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  margin-bottom: 6px;
+  gap: 8px;
+  margin-bottom: 8px;
 }
 
 .theme-title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
   font-size: 14px;
   font-weight: 600;
   color: var(--text-primary);
-  margin: 0;
+  overflow-wrap: anywhere;
 }
 
 .theme-version {
-  font-size: 11px;
-  color: var(--text-secondary);
-  background: var(--bg-hover, rgba(255,255,255,0.05));
+  flex: none;
   padding: 2px 6px;
   border-radius: 3px;
+  background: var(--bg-hover);
+  color: var(--text-secondary);
+  font-size: 11px;
   font-family: var(--terminal-font);
+}
+
+.theme-stars {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  color: var(--accent-yellow);
+  font-size: 12px;
+  font-family: var(--terminal-font);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+a.theme-stars:hover .star-count {
+  color: var(--accent-yellow);
+}
+
+.theme-stars .star-count {
+  color: var(--text-primary);
+  font-weight: 600;
 }
 
 .theme-tags {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
+  gap: 6px;
   margin-bottom: 8px;
 }
 
 .theme-tag {
-  font-size: 11px;
-  padding: 2px 8px;
-  background: var(--accent-green);
-  color: var(--color-inherit, #fff);
+  padding: 2px 7px;
+  border: 1px solid var(--border-color);
   border-radius: 3px;
+  background: var(--bg-secondary);
+  color: var(--text-secondary);
+  font-size: 10px;
   font-family: var(--terminal-font);
-  opacity: 0.85;
 }
 
 .theme-desc {
+  margin: 0 0 8px;
   font-size: 12px;
-  color: var(--text-secondary);
-  margin: 0 0 8px 0;
   line-height: 1.5;
+  color: var(--text-secondary);
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
@@ -1169,9 +1612,9 @@ watch(
 }
 
 .theme-author {
+  margin-bottom: 10px;
   font-size: 11px;
   color: var(--text-secondary);
-  margin-bottom: 10px;
   opacity: 0.7;
 }
 
@@ -1183,6 +1626,7 @@ watch(
 }
 
 .version-label {
+  flex: none;
   font-size: 11px;
   color: var(--text-secondary);
   white-space: nowrap;
@@ -1191,12 +1635,12 @@ watch(
 .version-select {
   flex: 1;
   min-width: 0;
-  font-size: 11px;
   padding: 4px 8px;
-  background: var(--bg-secondary, #1a1a2e);
   border: 1px solid var(--border-color);
   border-radius: 3px;
+  background: var(--bg-secondary);
   color: var(--text-primary);
+  font-size: 11px;
   font-family: var(--terminal-font);
   cursor: pointer;
 }
@@ -1213,43 +1657,43 @@ watch(
 .theme-version-info {
   margin-bottom: 10px;
   padding: 6px 8px;
-  background: var(--bg-hover, rgba(255,255,255,0.03));
-  border-radius: 3px;
+  border-radius: 4px;
+  background: var(--bg-hover);
+  font-size: 11px;
 }
 
 .version-date {
-  font-size: 11px;
-  color: var(--text-secondary);
   margin-bottom: 4px;
-}
-
-.version-changelog {
-  font-size: 11px;
+  color: var(--text-secondary);
 }
 
 .changelog-label {
+  margin-bottom: 2px;
   color: var(--accent-green);
   font-weight: 500;
-  margin-bottom: 2px;
 }
 
 .changelog-content {
   color: var(--text-secondary);
   line-height: 1.4;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
 
 .theme-actions {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+  margin-top: auto;
+  padding-top: 4px;
 }
 
 .theme-actions .btn {
   flex: 1 1 90px;
   text-align: center;
   text-decoration: none;
-  font-size: 12px;
-  padding: 6px 12px;
 }
 
 .theme-card-new {
@@ -1258,7 +1702,6 @@ watch(
 
 .theme-card-new:hover {
   border-color: var(--accent-green);
-  background: var(--bg-hover, rgba(255, 255, 255, 0.03));
 }
 
 .theme-cover-wrap-new {
@@ -1266,7 +1709,6 @@ watch(
   align-items: center;
   justify-content: center;
   background: transparent;
-  border-bottom: 1px dashed var(--border-color);
 }
 
 .theme-new-cover {
@@ -1282,20 +1724,20 @@ watch(
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 20px;
-  line-height: 1;
-  color: var(--accent-green);
   border: 1px dashed var(--accent-green);
   border-radius: 50%;
+  color: var(--accent-green);
+  font-size: 20px;
+  line-height: 1;
   opacity: 0.8;
 }
 
 .theme-new-tree {
   margin: 0;
+  color: var(--text-secondary);
   font-family: var(--terminal-font);
   font-size: 11px;
   line-height: 1.6;
-  color: var(--text-secondary);
   opacity: 0.75;
 }
 
@@ -1305,6 +1747,47 @@ watch(
 
 .admin-theme-section {
   margin-bottom: 18px;
+}
+
+.admin-theme-section .theme-store-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+  background: var(--bg-card);
+}
+
+.admin-theme-section .theme-current {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.admin-theme-section .theme-current-label {
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.admin-theme-section .theme-current-value {
+  font-size: 12px;
+  color: var(--text-primary);
+  font-family: var(--terminal-font);
+  word-break: break-all;
+}
+
+.admin-theme-section .theme-custom {
+  padding: 12px;
+}
+
+.admin-theme-section .theme-custom-header {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
 }
 
 .admin-theme-intro {
@@ -1426,4 +1909,62 @@ watch(
   background: var(--accent-blue, #3b82f6);
 }
 
+.theme-empty {
+  grid-column: 1 / -1;
+  padding: 28px 12px;
+  border: 1px dashed var(--border-color);
+  border-radius: 6px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  text-align: center;
+}
+
+@media (max-width: 720px) {
+  .admin-theme-section .theme-store-toolbar,
+  .theme-list-toolbar-row,
+  .theme-list-controls {
+    align-items: stretch;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .theme-list-toolbar-row:first-child {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .theme-search {
+    width: 100%;
+    max-width: none;
+  }
+
+  .sort-control {
+    justify-content: space-between;
+  }
+
+  .theme-current-card {
+    flex-wrap: wrap;
+  }
+
+  .theme-current-actions,
+  .theme-current-actions .btn {
+    width: 100%;
+  }
+
+  .theme-actions {
+    flex-wrap: nowrap;
+  }
+
+  .theme-actions .btn {
+    flex: 1 1 0;
+    min-width: 0;
+    padding: 6px 4px;
+  }
+
+  .theme-custom-form .form-input {
+    flex-basis: 100%;
+  }
+}
 </style>

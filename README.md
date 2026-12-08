@@ -10,7 +10,7 @@
   <a href="README-en.md">English</a>
 </p>
 
-[![Workers](https://img.shields.io/badge/Workers-2.8.8%20Beta2-f38020?style=flat-square&logo=cloudflare&logoColor=white)](version.json)
+[![Workers](https://img.shields.io/badge/Workers-2.8.8%20Beta3-f38020?style=flat-square&logo=cloudflare&logoColor=white)](version.json)
 [![GitHub Stars](https://img.shields.io/github/stars/huilang-me/CF-Server-Monitor?style=flat-square&logo=github)](https://github.com/huilang-me/CF-Server-Monitor/stargazers)
 [![GitHub Forks](https://img.shields.io/github/forks/huilang-me/CF-Server-Monitor?style=flat-square&logo=github)](https://github.com/huilang-me/CF-Server-Monitor/forks)
 [![License](https://img.shields.io/badge/License-MIT-16a34a?style=flat-square)](#许可证)
@@ -101,7 +101,7 @@ flowchart LR
 
 近期变化：
 
-- `2.8.8`：登录下发 `cfsm_ua` Cookie 供 Cloudflare 安全规则放行；新增 APP Password，用于第三方 App / iOS 小组件获得更多权限并绕过 Turnstile；新增 Passkey 登录；新增实例名参数，支持在同一台机器安装多个独立实例（agent >= 1.1.4）。
+- `2.8.8`：登录下发 `cfsm_ua` Cookie 供 Cloudflare 安全规则放行；新增 APP Password，用于第三方 App / iOS 小组件获得更多权限并绕过 Turnstile；新增 Passkey 登录；新增实例名参数，支持在同一台机器安装多个独立实例（agent >= 1.1.4）；复制命令新增探测源 IP（`-ping_source`）输入框。
 - `2.8.7`：优化定时任务逻辑，降低CPU负载，避免超出免费额度限制；`/update` 增加 512KB 请求体上限，超限直接返回 413；服务器被删除后，其 Agent 的 WSS 连接会在 2 分钟内自动断开；WSS 上报增加帧大小校验，D1 抖动时不再中断已认证会话；批量样本只保留最新 300 条。新增服务端自动发现机制自动绑定服务器ID。新增自定义UA；导入导出包含设置选项；资源负载告警新增 TCP/UDP 连接数监控。上报未探到公网 IP 时用请求头来源地址补位。
 - `2.8.6`：WSS前端订阅采用250毫秒批量上报，新增SMTP通知渠道，新增月度流量阈值告警，移除旧版数据库兼容性，新增Docker安装方式。
 - `2.8.5`：支持自定义 Ping 节点名称；增加ICMP模式；优化WSS响应逻辑；API接口优化；原皮前端优化；新增4个ping节点。
@@ -199,15 +199,13 @@ https://你的 Worker 域名/admin?edit=<serverId>
 
 - `serverId` 为服务器 ID（UUID），可从服务器详情页 `/#/server/<id>` 的地址栏，或后台服务器列表行的 `data-server-id` 获取。
 - 多站点模式下可追加 `apiIndex` 指定站点，例如 `https://你的 Worker 域名/admin?edit=<serverId>&apiIndex=1`。
-- 归一化后的标准形式为 `/admin#/admin?edit=<serverId>`；不要写成 `/admin#edit=<serverId>`，该写法会在后台入口归一化时丢失 ID。
-- 未登录时访问会先进入登录流程，登录且服务器列表加载完成后自动打开对应编辑弹窗；打开后 `edit` 参数会自动从地址栏移除，避免刷新时重复弹出。
 
 ### 添加服务器
 
 1. 进入 `/admin#/admin`。
 2. 在服务器管理中填写服务器名称。
 3. 点击添加服务器。
-4. 点击复制按钮，选择目标系统和 Agent 版本。
+4. 点击复制按钮，选择目标系统和 Agent 版本；Linux 还可选择安装用户，并按需填写探测源 IP。
 5. 在目标服务器上执行复制出的安装命令。
 
 如果服务器数量较多，也可以在「设置 → 站点设置」中开启 **自动发现**：安装 Agent 时不传 `-id`，首次上报时服务端会自动创建服务器，名称取 `-name` 参数，未传则使用请求的连接来源 IP（`CF-Connecting-IP`）。若已存在同名服务器则不会新建也不会复用，服务端直接拒绝本次上报（返回 404），Agent 输出提示后直接退出。新建的服务器最多延迟约 2 分钟出现在首页；建号失败、或服务端未开启自动发现（空 `id` 上报只收到普通 404）时，同样只输出一条提示后退出，不重试、不发送通知，也不留下任何标记文件。该开关默认关闭。
@@ -247,6 +245,7 @@ V2.8.3 起默认使用独立项目 [cfsm-agent](https://github.com/huilang-me/cf
 | `-secret`                     | Agent 上报密钥，需要等于 `API_SECRET` | 必填   |
 | `-url`                        | Worker 上报地址                  | 必填   |
 | `-instance`                   | 实例名；填写后可在同一台机器安装多个独立实例      | 空（默认实例） |
+| `-ping_source`                | Ping 探测使用的源 IP；仅安装参数指定，服务端配置不会覆盖 | 空（系统路由选择） |
 | `-collect_interval`           | 本机采集间隔；`0` 表示不额外采样           | `0`  |
 | `-interval`                   | 上报间隔，单位秒                     | `60` |
 | `-ct` / `-cu` / `-cm` / `-bd` | 自定义网络质量测试节点，支持 `host[:port]` | 内置节点 |
@@ -255,6 +254,19 @@ V2.8.3 起默认使用独立项目 [cfsm-agent](https://github.com/huilang-me/cf
 | `-tx_correction`              | 上行月流量校正，单位 GB                | 空    |
 
 `-collect_interval` 控制本机额外采集频率，`-interval` 控制上报频率。上报越频繁，Workers 请求和 D1 写入越多。
+
+### 探测源 IP（可选）
+
+管理后台「复制安装命令」弹窗提供「探测源 IP」输入框，对应安装参数 `-ping_source=IP`，留空则与旧版本一致、由系统路由自动选择源 IP。
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/huilang-me/cfsm-agent/main/install.sh | sh -s -- install -id=<服务器ID> -secret='<API_SECRET>' -url=https://<你的后台地址>/update -ping_source=192.0.2.10
+```
+
+- 填写的 IP 必须是本机已配置的地址，支持 IPv4 / IPv6；TCP 和 ICMP 探测都会绑定该源地址，DNS 解析也会按协议族筛选目标，避免双栈域名选到异族地址。
+- 指定后上报的 IP 直接使用该地址（跳过公网 IP 查询），只上报对应协议族，另一协议族为空（面板显示 `0`），避免服务端识别到与实际探测源不一致的节点。
+- 该参数只由安装参数写入本地配置，不参与服务端配置 MD5 比对，面板下发的配置不会覆盖它；需要修改时重新执行带新 `-ping_source` 的安装命令。
+- 需要支持该参数的 Agent 版本（`v1.1.5` 起）。Docker 部署的容器入口脚本不读取该参数，选择 Docker 时弹窗会隐藏此输入框。
 
 ### 多实例安装与管理
 
@@ -510,7 +522,7 @@ curl -sS -X PATCH "$CFSM_URL/api/v1/servers/<SERVER_UUID>" \
 | 钉钉          | 自定义机器人 Webhook URL                                               | 留空          |
 | OneBot / QQ | `onebot:http://host/send_private_msg?...` 或 `send_group_msg`     | 用户 ID 或群 ID |
 | Bark        | `https://api.day.app/xxxx/` 或 `bark:https://example.com/xxxx/`   | 留空          |
-| Server 酱    | `https://sctapi.ftqq.com/<SendKey>.send` 或 `server:https://example.com/<SendKey>.send` | 留空          |
+| Server 酱    | `scx-<uid>-<token>`（Max）、`sctp<uid>t...`（Server酱³）、`SCT...`、`https://sctapi.ftqq.com/<SendKey>.send` 或 `server:https://example.com/<SendKey>.send` | 留空          |
 | WxPusher    | `https://wxpusher.zjiecode.com/api/send/message/[SPT_xxx]/Hello` | 留空          |
 | Gotify      | `https://gotify.example.com/message?token=xxx`                   | 留空          |
 

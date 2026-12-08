@@ -117,6 +117,7 @@ export function buildCustomInstallCommand({
   ghProxy = '',
   version = '',
   instance = '',
+  pingSource = '',
   autoUpdate = false,
   serverId = '',
   secret = '',
@@ -126,6 +127,7 @@ export function buildCustomInstallCommand({
   const autoUpdateFlag = autoUpdate ? 1 : 0
   const proxy = String(ghProxy || '').trim()
   const safeVersion = String(version || '').trim()
+  const safePingSource = String(pingSource || '').trim()
   const instanceFlag = buildInstallInstanceFlag(instance)
   const isDedicatedUserInstall = targetOs === 'linux' && installMode === 'cfsm-user'
   if (targetOs === 'windows') {
@@ -133,6 +135,7 @@ export function buildCustomInstallCommand({
     if (proxy) params.push(`--install-ghproxy=${quotePowerShellArg(proxy)}`)
     if (safeVersion) params.push(`--install-version=${quotePowerShellArg(safeVersion)}`)
     if (instanceFlag) params.push(instanceFlag)
+    if (safePingSource) params.push(`-ping_source=${quotePowerShellArg(safePingSource)}`)
     params.push(
       `-id='${serverId}'`,
       `-secret=${quotePowerShellArg(secret)}`,
@@ -159,6 +162,7 @@ export function buildCustomInstallCommand({
   if (proxy) params.push(`--install-ghproxy=${quotePosixShellArg(proxy)}`)
   if (safeVersion) params.push(`--install-version=${quotePosixShellArg(safeVersion)}`)
   if (instanceFlag) params.push(instanceFlag)
+  if (safePingSource) params.push(`-ping_source=${quotePosixShellArg(safePingSource)}`)
   params.push(
     `-id=${serverId}`,
     `-secret=${quotePosixShellArg(secret)}`,
