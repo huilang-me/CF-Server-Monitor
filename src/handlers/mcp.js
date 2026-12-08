@@ -564,7 +564,7 @@ export const MCP_TOOLS = [
       type: 'object',
       properties: {
         server_id: { type: 'string', description: 'Optional server UUID; omit to sync all enabled DDNS servers' },
-        force: { type: 'boolean', default: true, description: 'Force update even if Cloudflare IP already matches' }
+        force: { type: 'boolean', description: 'Force update even if Cloudflare IP already matches (defaults to true for a single server, false for fleet-wide sync)' }
       }
     }
   }

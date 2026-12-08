@@ -1,11 +1,11 @@
 import { buildAuthCookie, buildClearAuthCookie, buildUaCookie, buildClearUaCookie, checkAuth, simpleAuthResponse, validateCredentials, generateToken, hasAppPasswordAccess } from '../middleware/auth.js';
 import { getLatestMetricsForAllServers } from '../database/schema.js';
-import { getAllServers, clearServersListCache } from '../utils/cache.js';
+import { getAllServers, getServerDetail, clearServersListCache } from '../utils/cache.js';
 import { clearAppearanceSettingsCache, isValidThemeOptions, isWssReportConfigured, isWssReportEnabled, normalizeAdminTheme, normalizeBooleanSetting, normalizeDefaultLanguage, normalizeDisplayMode, normalizeExpireNotificationTime, normalizeExpireReminder, normalizeFrontendWsTimeoutMinutes, normalizeLongHistoryPoints, normalizeNotificationLanguage, normalizeNotificationTemplate, normalizeNotificationTimezone, normalizeNotificationWebhookBody, normalizeNotificationWebhookFormat, normalizeNotificationWebhookHeaders, normalizeNotificationWebhookMethod, normalizePreferredTheme, normalizeResourceAlertRules, normalizeTgNotify, normalizeWssReportHours, saveSiteOptions, saveAppearanceOptions, saveThemeOptions, validateAdminTheme, validateAppPassword, validateUserAgent, SITE_FIELDS, APPEARANCE_FIELDS, IMPORTABLE_SITE_FIELDS, IMPORTABLE_APPEARANCE_FIELDS, loadSiteSettings, loadAppearanceOptions } from '../utils/settings.js';
 import { mergeMetricsIntoServer } from '../utils/metrics.js';
 import { normalizePctOrNull } from '../utils/traffic.js';
 import { verifyTurnstileToken, hashPassword } from '../utils/common.js';
-import { AppError, createSuccessResponse, createBadRequestResponse, createUnauthorizedResponse, createErrorResponse } from '../utils/errors.js';
+import { AppError, createSuccessResponse, createBadRequestResponse, createUnauthorizedResponse, createNotFoundResponse, createErrorResponse } from '../utils/errors.js';
 import { addServerColumns } from '../database/updateDatabase.js';
 import { clearResourceAlertState, isSmtpNotificationTarget, sendNotification } from '../services/notification.js';
 import { getNotificationMessages } from '../services/notificationMessages.js';
@@ -857,6 +857,17 @@ async function handleDdnsSaveAction({ env, data }) {
   if (!isValidUUID(serverId)) {
     return createBadRequestResponse('invalidServerId');
   }
+  let existing = null;
+  try {
+    existing = await getServerDetail(env.DB, serverId, true);
+  } catch (e) {
+    if (!/no such table/i.test(String(e?.message || e || ''))) {
+      throw e;
+    }
+  }
+  if (!existing) {
+    return createNotFoundResponse('serverNotFound');
+  }
   const result = await upsertServerDdnsConfig(env.DB, serverId, data?.config || data);
   if (!result.ok) {
     return createBadRequestResponse(result.error || 'ddnsSaveFailed');
@@ -873,10 +884,12 @@ async function handleDdnsSyncAction({ env, sys, data }) {
   if (serverId && !isValidUUID(serverId)) {
     return createBadRequestResponse('invalidServerId');
   }
+  // Single-server manual sync defaults to force=true; fleet-wide sync defaults to force=false unless explicitly requested
+  const force = data?.force !== undefined ? Boolean(data.force) : Boolean(serverId);
   const syncResult = await syncDdnsTargets(env, {
     serverId,
     trigger: 'manual',
-    force: data?.force !== false,
+    force,
     siteSettings: sys
   });
   return createSuccessResponse({
@@ -886,8 +899,30 @@ async function handleDdnsSyncAction({ env, sys, data }) {
 }
 
 async function handleDdnsTestAction({ sys, data }) {
-  const result = await testCloudflareDdnsConnection(sys, {
-    tokenOverride: data?.token ?? data?.cloudflare_token ?? data?.cf_dns_token ?? '',
+  const hasExplicitReuse = Boolean(data && Object.prototype.hasOwnProperty.call(data, 'cf_dns_reuse_cf_token'));
+  const hasExplicitDedicated = Boolean(data && Object.prototype.hasOwnProperty.call(data, 'cf_dns_token'));
+  const hasExplicitCfToken = Boolean(data && Object.prototype.hasOwnProperty.call(data, 'cloudflare_token'));
+
+  const effectiveSettings = { ...sys };
+  if (hasExplicitReuse) {
+    effectiveSettings.cf_dns_reuse_cf_token = normalizeBooleanSetting(data.cf_dns_reuse_cf_token, 'false');
+  }
+  if (hasExplicitDedicated) {
+    effectiveSettings.cf_dns_token = String(data.cf_dns_token ?? '').trim();
+  }
+  if (hasExplicitCfToken) {
+    effectiveSettings.cloudflare_token = String(data.cloudflare_token ?? '').trim();
+  }
+
+  let tokenOverride = String(data?.token ?? '').trim();
+  // Backward compatibility: callers passing only cloudflare_token (without cf_dns_reuse_cf_token/cf_dns_token)
+  // intend to test that token directly.
+  if (!tokenOverride && hasExplicitCfToken && !hasExplicitReuse && !hasExplicitDedicated) {
+    tokenOverride = effectiveSettings.cloudflare_token;
+  }
+
+  const result = await testCloudflareDdnsConnection(effectiveSettings, {
+    tokenOverride,
     zoneIdOverride: data?.zone_id ?? data?.cf_dns_zone_id ?? ''
   });
   if (!result.ok) {

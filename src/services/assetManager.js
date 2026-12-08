@@ -2046,7 +2046,14 @@ export async function configureDdnsForHarness(env, principal, serverId, payload 
   if (!isValidUUID(serverId)) {
     throw new ServiceError('invalid_server_id', 'Invalid server UUID', 400);
   }
-  const existing = await getServerDetail(env.DB, serverId, true);
+  let existing = null;
+  try {
+    existing = await getServerDetail(env.DB, serverId, true);
+  } catch (e) {
+    if (!/no such table/i.test(String(e?.message || e || ''))) {
+      throw e;
+    }
+  }
   if (!existing) {
     throw new ServiceError('server_not_found', `Server ${serverId} not found`, 404);
   }
@@ -2067,16 +2074,17 @@ export async function configureDdnsForHarness(env, principal, serverId, payload 
   };
 }
 
-export async function syncDdnsForHarness(env, principal, { server_id = '', force = true } = {}) {
+export async function syncDdnsForHarness(env, principal, { server_id = '', force = undefined } = {}) {
   assertMutatePermission(principal);
   const id = String(server_id || '').trim();
   if (id && !isValidUUID(id)) {
     throw new ServiceError('invalid_server_id', 'Invalid server UUID', 400);
   }
+  const effectiveForce = force !== undefined ? Boolean(force) : Boolean(id);
   const result = await syncDdnsTargets(env, {
     serverId: id,
     trigger: 'manual',
-    force: force !== false,
+    force: effectiveForce,
     actor: principal
   });
   if (result.error === 'serverNotFound') {

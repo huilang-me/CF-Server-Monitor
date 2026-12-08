@@ -12,7 +12,7 @@
 
 import { loadSiteSettings, DEFAULT_NOTIFICATION_TIMEZONE } from '../utils/settings.js';
 import { sendNotification } from './notification.js';
-import { getLatestMetricsForAllServers } from '../database/schema.js';
+import { getLatestMetrics, getLatestMetricsForAllServers } from '../database/schema.js';
 import { getAllServers } from '../utils/cache.js';
 import {
   getServerDdnsConfig,
@@ -26,13 +26,58 @@ import {
 const CF_API_BASE = 'https://api.cloudflare.com/client/v4';
 const ZONE_CACHE_TTL_MS = 10 * 60 * 1000; // 10 minutes
 const AUTO_SYNC_COOLDOWN_MS = 60 * 1000;  // 60 seconds per server
+const MAX_ZONE_CACHE_ENTRIES = 256;
+const MAX_COOLDOWN_ENTRIES = 1024;
 
-const zoneIdCache = new Map();       // domainSuffix -> { zoneId, name, expiresAt }
+const zoneIdCache = new Map();       // `${tokenScope}:${domainSuffix}` -> { zoneId, name, expiresAt }
 const autoSyncCooldowns = new Map(); // serverId -> lastAttemptMs
 
 export function clearDdnsRuntimeCaches() {
   zoneIdCache.clear();
   autoSyncCooldowns.clear();
+}
+
+export function getDdnsRuntimeCacheStats() {
+  return {
+    zoneIdCacheSize: zoneIdCache.size,
+    autoSyncCooldownsSize: autoSyncCooldowns.size
+  };
+}
+
+function pruneZoneIdCache(now) {
+  for (const [key, entry] of zoneIdCache) {
+    if (!entry || entry.expiresAt <= now) {
+      zoneIdCache.delete(key);
+    }
+  }
+  while (zoneIdCache.size >= MAX_ZONE_CACHE_ENTRIES) {
+    const oldestKey = zoneIdCache.keys().next().value;
+    if (oldestKey === undefined) break;
+    zoneIdCache.delete(oldestKey);
+  }
+}
+
+function pruneAutoSyncCooldowns(now) {
+  for (const [key, lastAttempt] of autoSyncCooldowns) {
+    if ((now - lastAttempt) >= AUTO_SYNC_COOLDOWN_MS) {
+      autoSyncCooldowns.delete(key);
+    }
+  }
+  while (autoSyncCooldowns.size >= MAX_COOLDOWN_ENTRIES) {
+    const oldestKey = autoSyncCooldowns.keys().next().value;
+    if (oldestKey === undefined) break;
+    autoSyncCooldowns.delete(oldestKey);
+  }
+}
+
+async function getTokenCacheScope(token) {
+  const normalized = String(token || '').trim();
+  if (!normalized) return 'empty';
+  const bytes = new TextEncoder().encode(normalized);
+  const digest = await crypto.subtle.digest('SHA-256', bytes);
+  return Array.from(new Uint8Array(digest).slice(0, 12))
+    .map(b => b.toString(16).padStart(2, '0'))
+    .join('');
 }
 
 export function isValidIpv4(ip) {
@@ -91,8 +136,12 @@ export function resolveDdnsToken(siteSettings = {}, overrideToken = '') {
   if (explicitOverride) return explicitOverride;
   const dedicated = String(siteSettings?.cf_dns_token || '').trim();
   if (dedicated) return dedicated;
-  // Unified Cloudflare API Token: reuse cloudflare_token automatically when dedicated cf_dns_token is empty
-  return String(siteSettings?.cloudflare_token || '').trim();
+  const reuseRaw = siteSettings?.cf_dns_reuse_cf_token;
+  const reuseEnabled = reuseRaw === true || String(reuseRaw || '').trim().toLowerCase() === 'true';
+  if (reuseEnabled) {
+    return String(siteSettings?.cloudflare_token || '').trim();
+  }
+  return '';
 }
 
 async function cfApiRequest(path, token, { method = 'GET', body = null, fetchImpl = fetch } = {}) {
@@ -137,12 +186,20 @@ export async function resolveZoneIdForDomain(domain, token, preferredZoneId = ''
     candidates.push(labels.slice(i).join('.'));
   }
 
-  // Check in-memory cache first
+  const tokenScope = await getTokenCacheScope(token);
+
+  // Check in-memory cache first (scoped by token digest to prevent cross-account contamination)
   for (const candidate of candidates) {
-    const cached = zoneIdCache.get(candidate);
-    if (cached && cached.expiresAt > now) {
+    const cacheKey = `${tokenScope}:${candidate}`;
+    const cached = zoneIdCache.get(cacheKey);
+    if (!cached) continue;
+    if (cached.expiresAt > now) {
+      // Refresh insertion order for LRU eviction
+      zoneIdCache.delete(cacheKey);
+      zoneIdCache.set(cacheKey, cached);
       return cached.zoneId;
     }
+    zoneIdCache.delete(cacheKey);
   }
 
   for (const candidate of candidates) {
@@ -150,7 +207,8 @@ export async function resolveZoneIdForDomain(domain, token, preferredZoneId = ''
     const json = await cfApiRequest(query, token, { fetchImpl });
     const zone = Array.isArray(json.result) && json.result[0];
     if (zone?.id) {
-      zoneIdCache.set(candidate, {
+      pruneZoneIdCache(now);
+      zoneIdCache.set(`${tokenScope}:${candidate}`, {
         zoneId: String(zone.id),
         name: String(zone.name || candidate),
         expiresAt: now + ZONE_CACHE_TTL_MS
@@ -483,6 +541,8 @@ export async function maybeAutoSyncServerDdns(env, serverDetail, historyMetrics,
     if ((now - lastAttempt) < AUTO_SYNC_COOLDOWN_MS) {
       return null;
     }
+    pruneAutoSyncCooldowns(now);
+    autoSyncCooldowns.delete(serverDetail.id);
     autoSyncCooldowns.set(serverDetail.id, now);
 
     return await syncServerDdns(env, serverDetail, config, {
@@ -577,12 +637,13 @@ export async function listDdnsOverview(env, siteSettings = null) {
 export async function syncDdnsTargets(env, {
   serverId = '',
   trigger = 'manual',
-  force = true,
+  force = undefined,
   siteSettings = null,
   actor = null,
   fetchImpl = fetch,
   now = Date.now()
 } = {}) {
+  const effectiveForce = force !== undefined ? Boolean(force) : Boolean(serverId);
   const settings = siteSettings || await loadSiteSettings(env.DB);
   const [servers, ddnsMap, latestMap] = await Promise.all([
     getAllServers(env.DB),
@@ -604,10 +665,13 @@ export async function syncDdnsTargets(env, {
   const results = [];
   for (const server of targetServers) {
     const cfg = ddnsMap.get(String(server.id));
-    const latest = latestMap?.get?.(server.id) || {};
+    let latest = latestMap?.get?.(server.id) || null;
+    if (!latest || (!isValidIpv4(latest.ip_v4) && !isValidIpv6(latest.ip_v6))) {
+      latest = await getLatestMetrics(env.DB, server.id, server).catch(() => null) || latest || {};
+    }
     const res = await syncServerDdns(env, server, cfg, {
       trigger,
-      force,
+      force: effectiveForce,
       siteSettings: settings,
       currentIpv4: latest.ip_v4 || '',
       currentIpv6: latest.ip_v6 || '',

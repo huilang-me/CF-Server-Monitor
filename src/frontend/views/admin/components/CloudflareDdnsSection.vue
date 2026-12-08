@@ -72,7 +72,13 @@
       <button type="button" class="btn btn-sm" :disabled="testing" @click="testConnection">
         {{ testing ? '⏳' : '🔌' }} {{ trans.cfDdnsTestBtn }}
       </button>
-      <button type="button" class="btn btn-sm btn-primary" :disabled="syncingAll || loading" @click="syncAll">
+      <button
+        type="button"
+        class="btn btn-sm btn-primary"
+        :disabled="syncingAll || loading"
+        :title="trans.cfDdnsSyncAllTip"
+        @click="syncAll"
+      >
         {{ syncingAll ? '⏳' : '🔄' }} {{ trans.cfDdnsSyncAllBtn }}
       </button>
       <input
@@ -275,11 +281,11 @@ const testConnection = async () => {
   notice.value = ''
   const ver = contextVersion
   try {
-    const tokenOverride = String(props.settings.cf_dns_token || '').trim() ||
-      (props.settings.cf_dns_reuse_cf_token ? String(props.settings.cloudflare_token || '').trim() : '')
     const res = await request({
       action: 'ddns_test',
-      cf_dns_token: tokenOverride,
+      cf_dns_token: String(props.settings.cf_dns_token || '').trim(),
+      cloudflare_token: String(props.settings.cloudflare_token || '').trim(),
+      cf_dns_reuse_cf_token: Boolean(props.settings.cf_dns_reuse_cf_token),
       cf_dns_zone_id: String(props.settings.cf_dns_zone_id || '').trim()
     })
     if (ver !== contextVersion) return
@@ -369,6 +375,15 @@ const syncRow = async (row) => {
 
 const syncAll = async () => {
   if (syncingAll.value) return
+  const enabledCount = rows.value.filter(r => r.enabled && String(r.domain || '').trim()).length
+  if (enabledCount === 0) {
+    showNotice(props.trans.cfDdnsSyncAllNoEnabled, 'error')
+    return
+  }
+  const confirmMsg = String(props.trans.cfDdnsSyncAllConfirm || '').replace('{count}', String(enabledCount))
+  if (typeof window !== 'undefined' && confirmMsg && !window.confirm(confirmMsg)) {
+    return
+  }
   syncingAll.value = true
   notice.value = ''
   const ver = contextVersion

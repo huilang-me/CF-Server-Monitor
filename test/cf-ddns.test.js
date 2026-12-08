@@ -3,19 +3,23 @@ import test, { after } from 'node:test';
 import { Miniflare } from 'miniflare';
 
 import worker from '../src/index.js';
+import { initDatabase } from '../src/database/schema.js';
 import { clearAllCaches } from '../src/utils/cache.js';
 import { SETTINGS_EXCLUDED_FIELDS, saveSiteOptions } from '../src/utils/settings.js';
 import {
   clearHarnessCaches,
   createApiToken,
+  ensureHarnessTables,
   getServerDdnsConfig,
   upsertServerDdnsConfig
 } from '../src/services/harnessStorage.js';
 import {
   buildDdnsComment,
   clearDdnsRuntimeCaches,
+  getDdnsRuntimeCacheStats,
   maybeAutoSyncServerDdns,
   resolveDdnsToken,
+  resolveZoneIdForDomain,
   syncServerDdns
 } from '../src/services/ddnsService.js';
 
@@ -168,9 +172,13 @@ test('buildDdnsComment formats exact auto/manual #CFSM comments in configured ti
   );
 });
 
-test('resolveDdnsToken prefers dedicated token and falls back automatically to unified cloudflare_token', () => {
+test('resolveDdnsToken prefers dedicated token and only falls back to cloudflare_token when reuse flag is enabled', () => {
   assert.equal(
     resolveDdnsToken({ cf_dns_token: 'dns_tok', cloudflare_token: 'cf_tok', cf_dns_reuse_cf_token: 'true' }),
+    'dns_tok'
+  );
+  assert.equal(
+    resolveDdnsToken({ cf_dns_token: 'dns_tok', cloudflare_token: 'cf_tok', cf_dns_reuse_cf_token: 'false' }),
     'dns_tok'
   );
   assert.equal(
@@ -178,14 +186,101 @@ test('resolveDdnsToken prefers dedicated token and falls back automatically to u
     'cf_tok'
   );
   assert.equal(
-    resolveDdnsToken({ cf_dns_token: '', cloudflare_token: 'cf_tok', cf_dns_reuse_cf_token: 'false' }),
+    resolveDdnsToken({ cf_dns_token: '', cloudflare_token: 'cf_tok', cf_dns_reuse_cf_token: true }),
     'cf_tok'
   );
   assert.equal(
-    resolveDdnsToken({ cf_dns_token: '', cloudflare_token: '' }),
+    resolveDdnsToken({ cf_dns_token: '', cloudflare_token: 'cf_tok', cf_dns_reuse_cf_token: 'false' }),
     ''
   );
+  assert.equal(
+    resolveDdnsToken({ cf_dns_token: '', cloudflare_token: 'cf_tok' }),
+    ''
+  );
+  assert.equal(
+    resolveDdnsToken({ cf_dns_token: '', cloudflare_token: '', cf_dns_reuse_cf_token: 'false' }, 'override_tok'),
+    'override_tok'
+  );
   assert.ok(SETTINGS_EXCLUDED_FIELDS.includes('cf_dns_token'));
+});
+
+test('zoneIdCache isolates entries per token/account and enforces bounded eviction', async () => {
+  clearDdnsRuntimeCaches();
+  const seenAuthByDomain = [];
+  const multiAccountFetch = async (url, init = {}) => {
+    const u = new URL(String(url));
+    const auth = init.headers?.Authorization || '';
+    const domainName = u.searchParams.get('name') || '';
+    seenAuthByDomain.push({ auth, domainName });
+    if (domainName === 'example.net') {
+      const zoneId = auth === 'Bearer token_account_a' ? 'zone_acct_a' : 'zone_acct_b';
+      return new Response(JSON.stringify({
+        success: true,
+        result: [{ id: zoneId, name: 'example.net', status: 'active' }]
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
+    // For eviction test domains: host-N.testN.example.org -> zone name is testN.example.org
+    if (/^test\d+\.example\.org$/.test(domainName)) {
+      return new Response(JSON.stringify({
+        success: true,
+        result: [{ id: `zone_${domainName}`, name: domainName, status: 'active' }]
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
+    return new Response(JSON.stringify({ success: true, result: [] }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' }
+    });
+  };
+
+  const baseNow = Date.UTC(2026, 5, 1, 0, 0, 0);
+  const zA1 = await resolveZoneIdForDomain('edge.example.net', 'token_account_a', '', { fetchImpl: multiAccountFetch, now: baseNow });
+  const zA2 = await resolveZoneIdForDomain('edge.example.net', 'token_account_a', '', { fetchImpl: multiAccountFetch, now: baseNow + 1000 });
+  const zB1 = await resolveZoneIdForDomain('edge.example.net', 'token_account_b', '', { fetchImpl: multiAccountFetch, now: baseNow + 2000 });
+  assert.equal(zA1, 'zone_acct_a');
+  assert.equal(zA2, 'zone_acct_a');
+  assert.equal(zB1, 'zone_acct_b');
+  // Account A hit cache on 2nd call; Account B queried Cloudflare instead of reusing Account A's zone ID
+  assert.equal(seenAuthByDomain.filter(c => c.auth === 'Bearer token_account_a' && c.domainName === 'example.net').length, 1);
+  assert.equal(seenAuthByDomain.filter(c => c.auth === 'Bearer token_account_b' && c.domainName === 'example.net').length, 1);
+
+  // Bounded eviction check (> 256 unique zones should stay capped at <= 256)
+  for (let i = 0; i < 270; i += 1) {
+    const z = await resolveZoneIdForDomain(`test${i}.example.org`, 'token_account_a', '', {
+      fetchImpl: multiAccountFetch,
+      now: baseNow + 3000 + i
+    });
+    assert.equal(z, `zone_test${i}.example.org`);
+  }
+  assert.ok(getDdnsRuntimeCacheStats().zoneIdCacheSize <= 256);
+});
+
+test('ensureHarnessTables drops redundant idx_api_tokens_hash and unused idx_api_audit_logs_ts while preserving UNIQUE token_hash', async () => {
+  clearHarnessCaches(db);
+  await ensureHarnessTables(db);
+  // Simulate legacy deployment that previously created both redundant/unused indexes
+  await db.prepare('CREATE INDEX IF NOT EXISTS idx_api_tokens_hash ON api_tokens(token_hash)').run();
+  await db.prepare('CREATE INDEX IF NOT EXISTS idx_api_audit_logs_ts ON api_audit_logs(timestamp DESC)').run();
+
+  clearHarnessCaches(db);
+  await ensureHarnessTables(db);
+
+  const idxRes = await db.prepare(
+    `SELECT name FROM sqlite_master WHERE type = 'index' AND name IN ('idx_api_tokens_hash', 'idx_api_audit_logs_ts')`
+  ).all();
+  assert.deepEqual(idxRes.results || [], []);
+
+  // Verify implicit UNIQUE index on api_tokens.token_hash is still enforced
+  const now = Date.now();
+  await db.prepare(
+    'INSERT INTO api_tokens (id, name, token_prefix, token_hash, scope, created_at) VALUES (?, ?, ?, ?, ?, ?)'
+  ).bind('tok-uniq-1', 'T1', 'cfsm_u1', 'dup_hash_check_value', 'read', now).run();
+  await assert.rejects(
+    () => db.prepare(
+      'INSERT INTO api_tokens (id, name, token_prefix, token_hash, scope, created_at) VALUES (?, ?, ?, ?, ?, ?)'
+    ).bind('tok-uniq-2', 'T2', 'cfsm_u2', 'dup_hash_check_value', 'read', now).run(),
+    /UNIQUE/i
+  );
+  await db.prepare('DELETE FROM api_tokens WHERE id = ?').bind('tok-uniq-1').run();
 });
 
 test('Multi-FQDN DDNS supports comma/newline/array domains across multiple Cloudflare zones and defaults to both (A+AAAA)', async () => {
@@ -197,6 +292,7 @@ test('Multi-FQDN DDNS supports comma/newline/array domains across multiple Cloud
   await saveSiteOptions(db, {
     cf_dns_enabled: 'true',
     cloudflare_token: 'cf_reused_token',
+    cf_dns_reuse_cf_token: 'true',
     cf_dns_token: '',
     cf_dns_notify: 'false',
     notification_timezone: 'Asia/Shanghai'
@@ -274,6 +370,60 @@ test('End-to-end DDNS lifecycle: auto sync on /update, cooldown, manual sync, RE
     assert.equal(ddnsTestJson.success, true);
     assert.equal(ddnsTestJson.zones[0].name, 'example.net');
 
+    // 1c. ddns_test respects cf_dns_reuse_cf_token=false when dedicated token is cleared
+    const ddnsTestNoReuseRes = await worker.fetch(new Request(`${ORIGIN}/admin/api`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${adminJwt}`
+      },
+      body: JSON.stringify({
+        action: 'ddns_test',
+        cf_dns_token: '',
+        cloudflare_token: 'cf_reused_token',
+        cf_dns_reuse_cf_token: false
+      })
+    }), env, { waitUntil() {} });
+    assert.equal(ddnsTestNoReuseRes.status, 400);
+
+    const ddnsTestWithReuseRes = await worker.fetch(new Request(`${ORIGIN}/admin/api`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${adminJwt}`
+      },
+      body: JSON.stringify({
+        action: 'ddns_test',
+        cf_dns_token: '',
+        cloudflare_token: 'cf_reused_token',
+        cf_dns_reuse_cf_token: true
+      })
+    }), env, { waitUntil() {} });
+    assert.equal(ddnsTestWithReuseRes.status, 200);
+
+    // 1d. Admin ddns_save rejects non-existent server UUID (404) without writing orphan config
+    const ghostServerId = '99999999-9999-4999-8999-999999999999';
+    const ghostSaveRes = await worker.fetch(new Request(`${ORIGIN}/admin/api`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${adminJwt}`
+      },
+      body: JSON.stringify({
+        action: 'ddns_save',
+        server_id: ghostServerId,
+        config: { enabled: true, domain: 'ghost.example.net' }
+      })
+    }), env, { waitUntil() {} });
+    assert.equal(ghostSaveRes.status, 404);
+    const ghostSaveJson = await ghostSaveRes.json();
+    assert.equal(ghostSaveJson.error, 'serverNotFound');
+    const ghostRow = await db.prepare('SELECT server_id FROM server_ddns_configs WHERE server_id = ?').bind(ghostServerId).first();
+    assert.equal(ghostRow, null);
+
+    // Initialize full production schema (servers + metrics_history) before end-to-end server lifecycle
+    await initDatabase(db);
+
     // 2. Verify cf_dns_token is masked in GET /api/v1/settings
     const settingsRes = await worker.fetch(new Request(`${ORIGIN}/api/v1/settings`, {
       headers: { Authorization: `Bearer ${readToken}` }
@@ -294,6 +444,22 @@ test('End-to-end DDNS lifecycle: auto sync on /update, cooldown, manual sync, RE
     }), env, { waitUntil() {} });
     assert.equal(createRes.status, 201);
     const serverId = (await createRes.json()).data.server.id;
+
+    // 3b. Admin ddns_save also rejects non-existent UUID with 404 when servers table exists
+    const ghostSaveWithTableRes = await worker.fetch(new Request(`${ORIGIN}/admin/api`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${adminJwt}`
+      },
+      body: JSON.stringify({
+        action: 'ddns_save',
+        server_id: ghostServerId,
+        config: { enabled: true, domain: 'ghost.example.net' }
+      })
+    }), env, { waitUntil() {} });
+    assert.equal(ghostSaveWithTableRes.status, 404);
+    assert.equal((await ghostSaveWithTableRes.json()).error, 'serverNotFound');
 
     // 4. Reject invalid DDNS domain & missing domain when enabled
     const badDomain = await upsertServerDdnsConfig(db, serverId, { enabled: true, domain: 'not a domain' });
@@ -408,6 +574,38 @@ test('End-to-end DDNS lifecycle: auto sync on /update, cooldown, manual sync, RE
     assert.equal(records.get('A:jp1.example.net').content, '198.51.100.42');
     assert.equal(records.get('A:jp1.example.net').comment, '#CFSM 手动修改,于[2026-04-06 16:30:15]');
     assert.equal(records.get('AAAA:jp1.example.net').content, '2001:db8::42');
+
+    // 8b. Fleet-wide admin ddns_sync without explicit force defaults to force=false (skips redundant PUTs)
+    // First align Cloudflare mock with latest reported IPs from /update (203.0.113.10 / 2001:db8::10)
+    await syncServerDdns(env, { id: serverId, name: 'JP Edge 01' }, null, {
+      trigger: 'manual',
+      force: true,
+      currentIpv4: '203.0.113.10',
+      currentIpv6: '2001:db8::10',
+      fetchImpl: mockFetch,
+      now: Date.UTC(2026, 3, 6, 8, 31, 0)
+    });
+    const putsBeforeFleetSync = calls.filter(c => c.method === 'PUT').length;
+    const fleetSyncDefaultRes = await worker.fetch(new Request(`${ORIGIN}/admin/api`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminJwt}` },
+      body: JSON.stringify({ action: 'ddns_sync' })
+    }), env, { waitUntil() {} });
+    assert.equal(fleetSyncDefaultRes.status, 200);
+    const fleetSyncDefaultJson = await fleetSyncDefaultRes.json();
+    assert.equal(fleetSyncDefaultJson.results[0].status, 'unchanged');
+    assert.equal(calls.filter(c => c.method === 'PUT').length, putsBeforeFleetSync);
+
+    // Explicit force=true on fleet-wide sync still executes PUT updates
+    const fleetSyncForceRes = await worker.fetch(new Request(`${ORIGIN}/admin/api`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminJwt}` },
+      body: JSON.stringify({ action: 'ddns_sync', force: true })
+    }), env, { waitUntil() {} });
+    assert.equal(fleetSyncForceRes.status, 200);
+    const fleetSyncForceJson = await fleetSyncForceRes.json();
+    assert.equal(fleetSyncForceJson.results[0].status, 'ok');
+    assert.ok(calls.filter(c => c.method === 'PUT').length > putsBeforeFleetSync);
 
     // 9. MCP tools: read token can list DDNS, cannot configure/sync; full token can sync
     const mcpListRead = await worker.fetch(new Request(`${ORIGIN}/mcp`, {

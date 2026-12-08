@@ -40,6 +40,7 @@ function getDbState(db) {
 
 export function clearHarnessCaches(db) {
   if (!db) return;
+  initializedDbs.delete(db);
   dbStateMap.delete(db);
 }
 
@@ -91,10 +92,8 @@ export async function ensureHarnessTables(db) {
         last_used_ip TEXT DEFAULT ''
       )
     `),
-    db.prepare(`
-      CREATE INDEX IF NOT EXISTS idx_api_tokens_hash
-      ON api_tokens(token_hash)
-    `),
+    // token_hash already has an implicit UNIQUE index; clean up legacy duplicate index if present
+    db.prepare('DROP INDEX IF EXISTS idx_api_tokens_hash'),
     db.prepare(`
       CREATE TABLE IF NOT EXISTS server_asset_meta (
         server_id TEXT PRIMARY KEY,
@@ -125,10 +124,8 @@ export async function ensureHarnessTables(db) {
         ip TEXT NOT NULL DEFAULT ''
       )
     `),
-    db.prepare(`
-      CREATE INDEX IF NOT EXISTS idx_api_audit_logs_ts
-      ON api_audit_logs(timestamp DESC)
-    `),
+    // Audit log queries order by id DESC; drop unused timestamp index to avoid write amplification
+    db.prepare('DROP INDEX IF EXISTS idx_api_audit_logs_ts'),
     db.prepare(`
       CREATE TABLE IF NOT EXISTS oauth_codes (
         code_hash TEXT PRIMARY KEY,
