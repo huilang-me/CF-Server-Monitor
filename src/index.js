@@ -2,17 +2,26 @@ import { initDatabase, weeklyCleanup, getMetricsHistory, clearHistory } from './
 import { checkOfflineNodes, checkExpiringServers, checkResourceAlerts } from './services/notification.js';
 import { updateDatabase } from './database/updateDatabase.js';
 import { handleAdminAPI } from './handlers/admin.js';
-import { serveFrontend } from './handlers/frontend.js';
+import { handleApiV1Request } from './handlers/apiV1.js';
+import { handleMcpIconRequest, handleMcpRequest } from './handlers/mcp.js';
+import {
+  applyMcpOAuthCors,
+  createMcpOAuthOptionsResponse,
+  handleOAuthRequest,
+  isOAuthRoute
+} from './handlers/oauth.js';
+import { resolveConfiguredAdminThemeMode, serveFrontend } from './handlers/frontend.js';
 import { handleUpdate, handleWebSocketUpgrade, handleUpdateWebSocketUpgrade } from './handlers/update.js';
 import { handleServerAPI, handleServersAPI } from './handlers/dashboard.js';
 import { handleTheme } from './handlers/theme.js';
-import { isValidThemeOptions, loadSettings, loadSiteSettings, loadAppearanceOptions, normalizeFrontendWsTimeoutMinutes, normalizeLongHistoryPoints, saveThemeOptions, setDebug, debug } from './utils/settings.js';
+import { isValidThemeOptions, loadSettings, loadSiteSettings, loadAppearanceOptions, normalizeAdminTheme, normalizeFrontendWsTimeoutMinutes, normalizeLongHistoryPoints, saveThemeOptions, setDebug, debug } from './utils/settings.js';
 import { omitNullLossProbeFields } from './handlers/dashboard.js';
 import { checkAuth, hasAppPasswordAccess, simpleAuthResponse } from './middleware/auth.js';
 import { getServerDetail, getMetricsHistoryCache, setMetricsHistoryCache, getCacheDuration } from './utils/cache.js';
 import { AppError, createSuccessResponse, createUnauthorizedResponse, createBadRequestResponse, createNotFoundResponse, createErrorResponse } from './utils/errors.js';
 import { verifyTurnstileToken } from './utils/common.js';
 import { getCorsAllowedOrigins, createOptionsResponse, applyCors } from './utils/cors.js';
+import { parseFrameAncestorOrigins } from './utils/csp.js';
 import { getRemoteVersion } from './utils/version.js';
 import {
   HISTORY_ALL_QUERY_COLUMNS
@@ -199,7 +208,18 @@ export default {
     }
     
     if (method === 'OPTIONS') {
+      if (isOAuthRoute(path) || path === '/mcp' || path === '/api/mcp') {
+        return createMcpOAuthOptionsResponse(request);
+      }
       return createOptionsResponse(request, corsAllowedOrigins);
+    }
+
+    if (path === '/mcp/icon.svg' || path === '/api/mcp/icon.svg') {
+      return handleMcpIconRequest(request);
+    }
+
+    if (isOAuthRoute(path)) {
+      return handleOAuthRequest(request, env, null);
     }
 
     if (method === 'GET' && path === '/admin/') {
@@ -212,7 +232,7 @@ export default {
       return Response.redirect(target.toString(), 302);
     }
 
-    if (method === 'GET' && path.startsWith('/assets/')) {
+    if (method === 'GET' && (path.startsWith('/assets/') || path.startsWith('/admin/assets/'))) {
       try {
         const themeAssetResponse = await serveFrontend(request, env, await loadSettings(env.DB));
         if (themeAssetResponse.headers.get('X-CFSM-Theme-Asset') === '1') {
@@ -225,9 +245,11 @@ export default {
     const bypassTurnstilePaths = [
       '/admin/api',
       '/api/ws',
+      '/mcp',
+      '/api/mcp',
     ];
 
-    const isApiRequest = path.startsWith('/api/') || path.startsWith('/admin/api');
+    const isApiRequest = path.startsWith('/api/') || path.startsWith('/admin/api') || path === '/mcp';
     if (path === '/api/config' || path === '/api/theme_options' || path === '/clearHistory') {
       await initDatabase(env.DB);
     }
@@ -236,6 +258,7 @@ export default {
     // 带 token 或 verified header 时则走完整验证流程，以便复用 verified 字段返回验证结果
     const isTurnstileBypassed = (reqPath) => {
       if (bypassTurnstilePaths.includes(reqPath)) return true;
+      if (reqPath === '/api/v1' || reqPath.startsWith('/api/v1/')) return true;
       if (reqPath === '/api/config' && !request.headers.get('X-Turnstile-Token') && !request.headers.get('X-Turnstile-Verified')) return true;
       return false;
     };
@@ -280,6 +303,16 @@ export default {
       return sys;
     }
 
+    if (path === '/mcp' || path === '/api/mcp') {
+      const mcpResponse = await handleMcpRequest(request, env, sys, ctx);
+      return applyMcpOAuthCors(applyCors(mcpResponse, request, corsAllowedOrigins));
+    }
+
+    if (path === '/api/v1' || path.startsWith('/api/v1/')) {
+      const apiV1Response = await handleApiV1Request(request, env, sys, ctx);
+      return applyCors(apiV1Response, request, corsAllowedOrigins);
+    }
+
     const routes = [
       { method: 'POST', path: '/update', handler: () => handleUpdate(request, env, ctx) },
       { method: 'GET', path: '/update', handler: () => handleUpdateWebSocketUpgrade(request, env) },
@@ -316,6 +349,12 @@ export default {
         const isLoggedIn = await checkAuth(request, env, sys);
         const remoteVersion = isLoggedIn ? await getRemoteVersion() : null;
 
+        const normalizedAdminTheme = normalizeAdminTheme(appearanceOptions.admin_theme);
+        const adminThemeMode = resolveConfiguredAdminThemeMode({ ...sys, ...appearanceOptions });
+        const publicAdminTheme = isLoggedIn
+          ? normalizedAdminTheme
+          : (['builtin', 'follow'].includes(normalizedAdminTheme) ? normalizedAdminTheme : 'external');
+
         return createSuccessResponse({
           version: CURRENT_VERSION,
           ...(isLoggedIn ? {
@@ -339,7 +378,11 @@ export default {
           display_mode: appearanceOptions.display_mode || 'bar',
           preferred_theme: appearanceOptions.preferred_theme || 'auto',
           default_language: appearanceOptions.default_language || 'auto',
+          admin_theme: publicAdminTheme,
+          admin_theme_mode: adminThemeMode,
           theme_options: appearanceOptions.theme_options || {},
+          embed_allowed_origins: parseFrameAncestorOrigins(appearanceOptions.csp_frame_ancestors),
+          admin_embed_allowed_origins: parseFrameAncestorOrigins(appearanceOptions.csp_admin_frame_ancestors),
           verified: verified,
           turnstile_verified: turnstileVerified,
           frontend_ws_timeout_minutes: Number(normalizeFrontendWsTimeoutMinutes(sys.frontend_ws_timeout_minutes)),

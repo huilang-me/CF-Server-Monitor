@@ -260,6 +260,24 @@
               <option v-for="option in longHistoryPointOptions" :key="option.value" :value="option.value">{{ option.label }}</option>
             </select>
           </div>
+
+          <div class="form-group flex-1">
+            <label class="form-label">
+              {{ trans.notificationTimezone || 'Timezone' }}
+              <HelpTooltip :text="trans.notificationTimezoneTip" />
+            </label>
+            <select v-model="selectedNotificationTimezone" class="form-select">
+              <option v-for="timezone in commonNotificationTimezones" :key="timezone" :value="timezone">{{ timezone }}</option>
+              <option :value="CUSTOM_NOTIFICATION_TIMEZONE_VALUE">{{ trans.custom || 'Custom' }}</option>
+            </select>
+            <input
+              v-if="showCustomNotificationTimezone"
+              type="text"
+              v-model.trim="settings.notification_timezone"
+              class="form-input mt-2"
+              placeholder="Asia/Shanghai"
+            >
+          </div>
         </div>
       </div>
 
@@ -464,24 +482,6 @@
         </div>
 
         <div class="form-row">
-          <div class="form-group flex-1">
-            <label class="form-label">
-              {{ trans.notificationTimezone || 'Notification Timezone' }}
-              <HelpTooltip :text="trans.notificationTimezoneTip || 'Used only for notification output times and expiration reminder schedule.'" />
-            </label>
-            <select v-model="selectedNotificationTimezone" class="form-select">
-              <option v-for="timezone in commonNotificationTimezones" :key="timezone" :value="timezone">{{ timezone }}</option>
-              <option :value="CUSTOM_NOTIFICATION_TIMEZONE_VALUE">{{ trans.custom || 'Custom' }}</option>
-            </select>
-            <input
-              v-if="showCustomNotificationTimezone"
-              type="text"
-              v-model.trim="settings.notification_timezone"
-              class="form-input mt-2"
-              placeholder="Asia/Shanghai"
-            >
-          </div>
-
           <div class="form-group flex-1">
             <label class="form-label">
               {{ trans.notificationLanguage }}
@@ -764,6 +764,15 @@
 
       </div>
 
+      <CloudflareDdnsSection
+        :trans="trans"
+        :settings="settings"
+        :password-visible="passwordVisible"
+        :api-index="selectedApiIndex"
+        :active="activeTab === 'settings'"
+        @toggle-password="$emit('toggle-password', $event)"
+      />
+
       <div class="settings-section">
         <div class="section-title"><span>▸</span> {{ trans.adminLoginSettings }}</div>
 
@@ -893,6 +902,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import HelpTooltip from '../../../components/HelpTooltip.vue'
 import PasskeyManager from './PasskeyManager.vue'
+import CloudflareDdnsSection from './CloudflareDdnsSection.vue'
 import { FRONTEND_WS_TIMEOUT_MINUTES_MAX, HISTORY } from '../../../utils/constants.js'
 import { PING_NODE_FIELDS, validatePingNode } from '../../../utils/pingNode.js'
 import { LANGUAGES, LANGUAGE_MAP } from '../../../locales'

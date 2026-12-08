@@ -40,27 +40,46 @@ function toPublicIpReachability(value) {
   return normalized && normalized !== '0' && normalized !== 'false' ? '1' : '0';
 }
 
-function normalizePublicIpFields(item, ensureFields = true) {
+function toRealIpAddress(value) {
+  const raw = String(value ?? '').trim();
+  if (!raw) return '';
+  const lower = raw.toLowerCase();
+  if (lower === '0' || lower === '1' || lower === 'false' || lower === 'true') return '';
+  return raw;
+}
+
+function normalizePublicIpFields(item, ensureFields = true, { includeRealIp = false } = {}) {
+  const rawV4 = item.ip_v4;
+  const rawV6 = item.ip_v6;
   if (ensureFields || Object.prototype.hasOwnProperty.call(item, 'ip_v4')) {
-    item.ip_v4 = toPublicIpReachability(item.ip_v4);
+    item.ip_v4 = toPublicIpReachability(rawV4);
   }
   if (ensureFields || Object.prototype.hasOwnProperty.call(item, 'ip_v6')) {
-    item.ip_v6 = toPublicIpReachability(item.ip_v6);
+    item.ip_v6 = toPublicIpReachability(rawV6);
+  }
+  if (includeRealIp) {
+    const v4Addr = toRealIpAddress(rawV4);
+    const v6Addr = toRealIpAddress(rawV6);
+    if (v4Addr) item.ip_v4_address = v4Addr;
+    if (v6Addr) item.ip_v6_address = v6Addr;
+  } else {
+    delete item.ip_v4_address;
+    delete item.ip_v6_address;
   }
   for (const field of ['data', 'payload', 'metrics']) {
     if (item[field] && typeof item[field] === 'object' && !Array.isArray(item[field])) {
-      item[field] = normalizePublicIpFields({ ...item[field] }, false);
+      item[field] = normalizePublicIpFields({ ...item[field] }, false, { includeRealIp });
     }
   }
   return item;
 }
 
-function withoutPrivateServerFields(server) {
+function withoutPrivateServerFields(server, { includeRealIp = false } = {}) {
   const item = { ...server };
   delete item.bandwidth;
   delete item.note;
   delete item.auto_update;
-  return normalizePublicIpFields(item);
+  return normalizePublicIpFields(item, true, { includeRealIp });
 }
 
 function normalizeLatestReportSample(sample) {
@@ -206,7 +225,7 @@ export async function handleServerAPI(request, env, sys) {
     long_history_points: Number(normalizeLongHistoryPoints(sys.long_history_points))
   };
   
-  return createSuccessResponse(omitNullLossProbeFields(withoutPrivateServerFields(server)));
+  return createSuccessResponse(omitNullLossProbeFields(withoutPrivateServerFields(server, { includeRealIp: isLoggedIn })));
 }
 
 export async function handleServersAPI(request, env, sys) {
@@ -218,7 +237,7 @@ export async function handleServersAPI(request, env, sys) {
   }
   markFrontendRealtimeActive();
   
-  const results = (await getAllServers(env.DB, canViewPrivate)).map(withoutPrivateServerFields);
+  const results = (await getAllServers(env.DB, canViewPrivate)).map(s => withoutPrivateServerFields(s, { includeRealIp: isLoggedIn }));
   const shouldIncludeLatencyHistory = sys.show_three_net_details === 'true';
   
   const serverIds = results.map(server => server.id).filter(Boolean);
@@ -245,7 +264,7 @@ export async function handleServersAPI(request, env, sys) {
       isOnline = (now - latestMetrics.timestamp) < 300000;
       mergeMetricsIntoServer(server, latestMetrics);
     }
-    normalizePublicIpFields(server);
+    normalizePublicIpFields(server, true, { includeRealIp: isLoggedIn });
     
     if (isOnline) {
       globalOnline++;

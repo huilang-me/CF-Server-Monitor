@@ -47,10 +47,34 @@ export function normalizeCspOrigin(value) {
   }
 }
 
+export function normalizeFrameAncestorOrigin(value) {
+  const raw = String(value || '').trim();
+  if (!raw || /[\s;"'*]/.test(raw)) return '';
+  try {
+    const url = new URL(raw);
+    const isLocalLoopback =
+      url.protocol === 'http:' &&
+      (url.hostname === 'localhost' || url.hostname === '127.0.0.1' || url.hostname === '[::1]');
+    if (url.protocol !== 'https:' && !isLocalLoopback) return '';
+    if (url.username || url.password || url.search || url.hash) return '';
+    if (url.pathname && url.pathname !== '/') return '';
+    return url.origin;
+  } catch (_) {
+    return '';
+  }
+}
+
 export function parseCspOrigins(value) {
   return [...new Set(String(value || '')
     .split(',')
     .map(normalizeCspOrigin)
+    .filter(Boolean))];
+}
+
+export function parseFrameAncestorOrigins(value) {
+  return [...new Set(String(value || '')
+    .split(',')
+    .map(normalizeFrameAncestorOrigin)
     .filter(Boolean))];
 }
 
@@ -65,8 +89,12 @@ export function buildApiDomainsWithWs(rawApiDomains) {
   return domains;
 }
 
-export function buildCspHeader({ staticDomains = [], apiDomains = [] } = {}) {
+export function buildCspHeader({ staticDomains = [], apiDomains = [], frameAncestors = [] } = {}) {
   const imgSources = ["'self'", TURNSTILE_DOMAIN, RAW_GITHUB_DOMAIN, ...staticDomains, 'data:'];
+  const allowedFrameAncestors = uniqueSources(frameAncestors.map(normalizeFrameAncestorOrigin));
+  const frameAncestorsSources = allowedFrameAncestors.length > 0
+    ? ["'self'", ...allowedFrameAncestors]
+    : ["'none'"];
   return [
     buildDirective('default-src', ["'self'"]),
     buildDirective('script-src', ["'self'", "'unsafe-inline'", TURNSTILE_DOMAIN, INSIGHTS_DOMAIN, ...staticDomains]),
@@ -76,7 +104,7 @@ export function buildCspHeader({ staticDomains = [], apiDomains = [] } = {}) {
     buildDirective('font-src', ["'self'", TURNSTILE_DOMAIN, FONTS_STATIC_DOMAIN, ...staticDomains]),
     buildDirective('connect-src', ["'self'", TURNSTILE_DOMAIN, INSIGHTS_DOMAIN, RAW_GITHUB_DOMAIN, ...DEFAULT_CONNECT_DOMAINS, ...apiDomains]),
     buildDirective('frame-src', [TURNSTILE_DOMAIN]),
-    buildDirective('frame-ancestors', ["'none'"]),
+    buildDirective('frame-ancestors', frameAncestorsSources),
     buildDirective('form-action', ["'self'"]),
     buildDirective('object-src', ["'none'"]),
     buildDirective('base-uri', ["'self'"])

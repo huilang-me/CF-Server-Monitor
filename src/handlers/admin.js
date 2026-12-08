@@ -1,11 +1,11 @@
 import { buildAuthCookie, buildClearAuthCookie, buildUaCookie, buildClearUaCookie, checkAuth, simpleAuthResponse, validateCredentials, generateToken, hasAppPasswordAccess } from '../middleware/auth.js';
 import { getLatestMetricsForAllServers } from '../database/schema.js';
-import { getAllServers, clearServersListCache } from '../utils/cache.js';
-import { clearAppearanceSettingsCache, isValidThemeOptions, isWssReportConfigured, isWssReportEnabled, normalizeBooleanSetting, normalizeDefaultLanguage, normalizeDisplayMode, normalizeExpireNotificationTime, normalizeExpireReminder, normalizeFrontendWsTimeoutMinutes, normalizeLongHistoryPoints, normalizeNotificationLanguage, normalizeNotificationTemplate, normalizeNotificationTimezone, normalizeNotificationWebhookBody, normalizeNotificationWebhookFormat, normalizeNotificationWebhookHeaders, normalizeNotificationWebhookMethod, normalizePreferredTheme, normalizeResourceAlertRules, normalizeTgNotify, normalizeWssReportHours, saveSiteOptions, saveAppearanceOptions, saveThemeOptions, validateAppPassword, validateUserAgent, SITE_FIELDS, APPEARANCE_FIELDS, IMPORTABLE_SITE_FIELDS, IMPORTABLE_APPEARANCE_FIELDS, loadSiteSettings, loadAppearanceOptions } from '../utils/settings.js';
+import { getAllServers, getServerDetail, clearServersListCache } from '../utils/cache.js';
+import { clearAppearanceSettingsCache, isValidThemeOptions, isWssReportConfigured, isWssReportEnabled, normalizeAdminTheme, normalizeBooleanSetting, normalizeDefaultLanguage, normalizeDisplayMode, normalizeExpireNotificationTime, normalizeExpireReminder, normalizeFrontendWsTimeoutMinutes, normalizeLongHistoryPoints, normalizeNotificationLanguage, normalizeNotificationTemplate, normalizeNotificationTimezone, normalizeNotificationWebhookBody, normalizeNotificationWebhookFormat, normalizeNotificationWebhookHeaders, normalizeNotificationWebhookMethod, normalizePreferredTheme, normalizeResourceAlertRules, normalizeTgNotify, normalizeWssReportHours, saveSiteOptions, saveAppearanceOptions, saveThemeOptions, validateAdminTheme, validateAppPassword, validateUserAgent, SITE_FIELDS, APPEARANCE_FIELDS, IMPORTABLE_SITE_FIELDS, IMPORTABLE_APPEARANCE_FIELDS, loadSiteSettings, loadAppearanceOptions } from '../utils/settings.js';
 import { mergeMetricsIntoServer } from '../utils/metrics.js';
 import { normalizePctOrNull } from '../utils/traffic.js';
 import { verifyTurnstileToken, hashPassword } from '../utils/common.js';
-import { AppError, createSuccessResponse, createBadRequestResponse, createUnauthorizedResponse, createErrorResponse } from '../utils/errors.js';
+import { AppError, createSuccessResponse, createBadRequestResponse, createUnauthorizedResponse, createNotFoundResponse, createErrorResponse } from '../utils/errors.js';
 import { addServerColumns } from '../database/updateDatabase.js';
 import { clearResourceAlertState, isSmtpNotificationTarget, sendNotification } from '../services/notification.js';
 import { getNotificationMessages } from '../services/notificationMessages.js';
@@ -14,7 +14,29 @@ import { isValidTrafficCorrection, normalizeConnectionMode, normalizePingMode, n
 import { scheduleAgentConfigChanged, scheduleAgentReportModeChanged } from '../utils/agentConfigNotify.js';
 import { detectBillingCycle, detectCurrencySymbol, normalizeBillingCycle, normalizeCurrency, normalizePrice, renewExpireDateIfNeeded } from '../utils/serverBilling.js';
 import { THEME_PREVIEW_AUTH_TTL_SECONDS } from '../utils/config.js';
+import { parseFrameAncestorOrigins } from '../utils/csp.js';
 import { handlePasskeyAction } from './passkey.js';
+import { handleApiTokenAdminAction } from './adminTokens.js';
+import {
+  isValidIpv4,
+  isValidIpv6,
+  listDdnsOverview,
+  syncDdnsTargets,
+  testCloudflareDdnsConnection
+} from '../services/ddnsService.js';
+import {
+  createEmptyAssetMeta,
+  createEmptyDdnsConfig,
+  deleteAssetMeta,
+  deleteServerDdnsConfig,
+  getAssetMetaMap,
+  invalidateAssetMetaCache,
+  invalidateDdnsCache,
+  isAssetMetaEmpty,
+  loadCachedDdnsMap,
+  upsertAssetMeta,
+  upsertServerDdnsConfig
+} from '../services/harnessStorage.js';
 
 const PING_NODE_FIELDS = ['custom_ct', 'custom_cu', 'custom_cm', 'custom_bd', 'node_1', 'node_2', 'node_3', 'node_4'];
 const THEME_PREVIEW_AUTH_COOKIE = 'cfsm_theme_preview_auth';
@@ -109,6 +131,11 @@ function sanitizeCspDomains(input) {
     .join(',');
 }
 
+function sanitizeFrameAncestorDomains(input) {
+  if (!input || typeof input !== 'string') return '';
+  return parseFrameAncestorOrigins(input).join(',');
+}
+
 function normalizeCspOrigin(value) {
   const raw = String(value || '').trim();
   if (!raw || /[\s;"']/.test(raw)) return '';
@@ -162,7 +189,12 @@ function extractBearerToken(request) {
   return parts[0] === 'Bearer' && parts[1] ? parts[1] : '';
 }
 
-function buildThemePreviewUrl(request, themeUrl) {
+function buildThemePreviewUrl(request, themeUrl, scope = 'visitor') {
+  if (scope === 'admin') {
+    const previewUrl = new URL('/admin', request.url);
+    previewUrl.searchParams.set('admin_theme_url', themeUrl);
+    return previewUrl.toString();
+  }
   const previewUrl = new URL('/', request.url);
   previewUrl.searchParams.set('theme_url', themeUrl);
   return previewUrl.toString();
@@ -186,7 +218,7 @@ function createSuccessResponseWithCookies(data, cookies = []) {
   return new Response(JSON.stringify(data), { status: 200, headers });
 }
 
-function normalizeThemeUrl(value) {
+export function normalizeThemeUrl(value) {
   if (value === undefined) return undefined;
   const raw = String(value || '').trim();
   if (!raw) return '';
@@ -231,7 +263,7 @@ function getThemeRawIndexUrl(themeUrl) {
   return `https://raw.githubusercontent.com/${themePath}/index.html`;
 }
 
-async function validateThemeUrlAvailable(themeUrl) {
+export async function validateThemeUrlAvailable(themeUrl) {
   if (!themeUrl) return true;
 
   const rawIndexUrl = getThemeRawIndexUrl(themeUrl);
@@ -263,6 +295,8 @@ async function deleteServer(db, id) {
     }
 
     await db.prepare('DELETE FROM servers WHERE id = ?').bind(id).run();
+    await deleteAssetMeta(db, id);
+    await deleteServerDdnsConfig(db, id);
   } catch (err) {
     throw err;
   }
@@ -435,7 +469,7 @@ async function fetchCloudflareUsage(token, accountId, range) {
   };
 }
 
-async function getD1DailyUsage(token, accountId) {
+export async function getD1DailyUsage(token, accountId) {
   if (!token) throw new Error('cloudflareTokenRequired');
   if (!accountId) throw new Error('cloudflareAccountIdRequired');
 
@@ -595,9 +629,10 @@ async function handleStartThemePreviewAction({ request, data }) {
     return simpleAuthResponse();
   }
 
+  const scope = data.scope === 'admin' ? 'admin' : 'visitor';
   return createSuccessResponse({
     success: true,
-    preview_url: buildThemePreviewUrl(request, normalizedThemeUrl)
+    preview_url: buildThemePreviewUrl(request, normalizedThemeUrl, scope)
   }, {
     'Set-Cookie': buildThemePreviewAuthCookie(request, token)
   });
@@ -625,10 +660,16 @@ async function handleListAction({ env, data }) {
   // 管理后台「刷新缓存」会带 refresh: true，跳过本 isolate 的 120 秒列表缓存直接读 D1
   if (data?.refresh === true) {
     clearServersListCache();
+    invalidateAssetMetaCache(env.DB);
+    invalidateDdnsCache(env.DB);
   }
 
   const servers = await getAllServers(env.DB);
-  const latestMetricsMap = await getLatestMetricsForAllServers(env.DB);
+  const [latestMetricsMap, assetMetaMap, ddnsMap] = await Promise.all([
+    getLatestMetricsForAllServers(env.DB),
+    getAssetMetaMap(env.DB),
+    loadCachedDdnsMap(env.DB)
+  ]);
 
   const now = Date.now();
   const ONLINE_THRESHOLD = 300000;
@@ -644,7 +685,12 @@ async function handleListAction({ env, data }) {
 
   const serversWithStatus = servers.map(server => {
     const latestMetrics = latestMetricsMap.get(server.id);
-    const item = { ...server, region_override: server.region || '' };
+    const ddnsCfg = ddnsMap.get(String(server.id)) || createEmptyDdnsConfig(String(server.id));
+    const item = {
+      ...server,
+      region_override: server.region || '',
+      asset_meta: assetMetaMap.get(String(server.id)) || createEmptyAssetMeta()
+    };
     let isOnline = false;
 
     if (latestMetrics) {
@@ -662,6 +708,37 @@ async function handleListAction({ env, data }) {
       item.ip_v6 = '0';
       item.boot_time = '';
     }
+
+    const currentIpv4 = isValidIpv4(item.ip_v4) ? String(item.ip_v4).trim() : '';
+    const currentIpv6 = isValidIpv6(item.ip_v6) ? String(item.ip_v6).trim() : '';
+    const ipv4Drifted = Boolean(
+      ddnsCfg.enabled && ddnsCfg.domain &&
+      (ddnsCfg.record_types === 'A' || ddnsCfg.record_types === 'both') &&
+      currentIpv4 && currentIpv4 !== ddnsCfg.last_synced_ipv4
+    );
+    const ipv6Drifted = Boolean(
+      ddnsCfg.enabled && ddnsCfg.domain &&
+      (ddnsCfg.record_types === 'AAAA' || ddnsCfg.record_types === 'both') &&
+      currentIpv6 && currentIpv6 !== ddnsCfg.last_synced_ipv6
+    );
+    item.ddns = {
+      enabled: Boolean(ddnsCfg.enabled),
+      domain: ddnsCfg.domain || '',
+      domains: Array.isArray(ddnsCfg.domains)
+        ? ddnsCfg.domains
+        : String(ddnsCfg.domain || '').split(',').map(s => s.trim()).filter(Boolean),
+      record_types: ddnsCfg.record_types || 'both',
+      proxied: Boolean(ddnsCfg.proxied),
+      ttl: ddnsCfg.ttl || 1,
+      zone_id: ddnsCfg.zone_id || '',
+      last_synced_ipv4: ddnsCfg.last_synced_ipv4 || '',
+      last_synced_ipv6: ddnsCfg.last_synced_ipv6 || '',
+      last_synced_at: ddnsCfg.last_synced_at || 0,
+      last_trigger: ddnsCfg.last_trigger || '',
+      last_status: ddnsCfg.last_status || '',
+      last_error: ddnsCfg.last_error || '',
+      ip_drifted: ipv4Drifted || ipv6Drifted
+    };
 
     item.is_online = isOnline;
     if (!item.region) item.region = server.region || '';
@@ -767,14 +844,127 @@ async function handleSendTestNotificationAction({ data }) {
   }
 }
 
+async function handleDdnsListAction({ env, sys }) {
+  const overview = await listDdnsOverview(env, sys);
+  return createSuccessResponse({
+    success: true,
+    ...overview
+  });
+}
+
+async function handleDdnsSaveAction({ env, data }) {
+  const serverId = String(data?.server_id || data?.id || '').trim();
+  if (!isValidUUID(serverId)) {
+    return createBadRequestResponse('invalidServerId');
+  }
+  let existing = null;
+  try {
+    existing = await getServerDetail(env.DB, serverId, true);
+  } catch (e) {
+    if (!/no such table/i.test(String(e?.message || e || ''))) {
+      throw e;
+    }
+  }
+  if (!existing) {
+    return createNotFoundResponse('serverNotFound');
+  }
+  const result = await upsertServerDdnsConfig(env.DB, serverId, data?.config || data);
+  if (!result.ok) {
+    return createBadRequestResponse(result.error || 'ddnsSaveFailed');
+  }
+  return createSuccessResponse({
+    success: true,
+    config: result.config,
+    message: 'updateSuccess'
+  });
+}
+
+async function handleDdnsSyncAction({ env, sys, data }) {
+  const serverId = String(data?.server_id || '').trim();
+  if (serverId && !isValidUUID(serverId)) {
+    return createBadRequestResponse('invalidServerId');
+  }
+  // Single-server manual sync defaults to force=true; fleet-wide sync defaults to force=false unless explicitly requested
+  const force = data?.force !== undefined ? Boolean(data.force) : Boolean(serverId);
+  const syncResult = await syncDdnsTargets(env, {
+    serverId,
+    trigger: 'manual',
+    force,
+    siteSettings: sys
+  });
+  return createSuccessResponse({
+    success: syncResult.ok,
+    ...syncResult
+  });
+}
+
+async function handleDdnsTestAction({ sys, data }) {
+  const hasExplicitReuse = Boolean(data && Object.prototype.hasOwnProperty.call(data, 'cf_dns_reuse_cf_token'));
+  const hasExplicitDedicated = Boolean(data && Object.prototype.hasOwnProperty.call(data, 'cf_dns_token'));
+  const hasExplicitCfToken = Boolean(data && Object.prototype.hasOwnProperty.call(data, 'cloudflare_token'));
+
+  const effectiveSettings = { ...sys };
+  if (hasExplicitReuse) {
+    effectiveSettings.cf_dns_reuse_cf_token = normalizeBooleanSetting(data.cf_dns_reuse_cf_token, 'false');
+  }
+  if (hasExplicitDedicated) {
+    effectiveSettings.cf_dns_token = String(data.cf_dns_token ?? '').trim();
+  }
+  if (hasExplicitCfToken) {
+    effectiveSettings.cloudflare_token = String(data.cloudflare_token ?? '').trim();
+  }
+
+  let tokenOverride = String(data?.token ?? '').trim();
+  // Backward compatibility: callers passing only cloudflare_token (without cf_dns_reuse_cf_token/cf_dns_token)
+  // intend to test that token directly.
+  if (!tokenOverride && hasExplicitCfToken && !hasExplicitReuse && !hasExplicitDedicated) {
+    tokenOverride = effectiveSettings.cloudflare_token;
+  }
+
+  const result = await testCloudflareDdnsConnection(effectiveSettings, {
+    tokenOverride,
+    zoneIdOverride: data?.zone_id ?? data?.cf_dns_zone_id ?? ''
+  });
+  if (!result.ok) {
+    return createBadRequestResponse(result.message || result.error || 'cloudflareDnsTestFailed');
+  }
+  return createSuccessResponse({
+    success: true,
+    zones: result.zones
+  });
+}
+
+async function handleSaveAdminThemeAction({ env, data }) {
+  const rawValue = data?.admin_theme ?? data?.settings?.admin_theme;
+  const validated = validateAdminTheme(rawValue);
+  if (validated === null) {
+    return createBadRequestResponse('invalidAdminTheme');
+  }
+  await saveAppearanceOptions(env.DB, { admin_theme: validated });
+  return createSuccessResponse({
+    success: true,
+    admin_theme: validated,
+    message: 'themeApplied'
+  });
+}
+
 const AUTHENTICATED_ADMIN_ACTION_HANDLERS = {
   passkey_list: handlePasskeyAction,
   passkey_register_options: handlePasskeyAction,
   passkey_register_verify: handlePasskeyAction,
   passkey_delete: handlePasskeyAction,
+  api_token_list: handleApiTokenAdminAction,
+  api_token_create: handleApiTokenAdminAction,
+  api_token_delete: handleApiTokenAdminAction,
+  audit_log_list: handleApiTokenAdminAction,
+  ddns_list: handleDdnsListAction,
+  ddns_save: handleDdnsSaveAction,
+  ddns_sync: handleDdnsSyncAction,
+  ddns_test: handleDdnsTestAction,
   get_settings: handleGetSettingsAction,
   start_theme_preview: handleStartThemePreviewAction,
   save_theme_options: handleSaveThemeOptionsAction,
+  save_admin_theme: handleSaveAdminThemeAction,
   list: handleListAction,
   d1_usage: handleD1UsageAction,
   send_test_notification: handleSendTestNotificationAction
@@ -818,6 +1008,16 @@ async function applyImportedSettings({ env, sys, settings }) {
   if (appearance.picked.theme_options !== undefined && !isValidThemeOptions(appearance.picked.theme_options)) {
     delete appearance.picked.theme_options;
     appearance.ignoredFields.push('theme_options');
+  }
+
+  if (appearance.picked.admin_theme !== undefined) {
+    const validatedAdminTheme = validateAdminTheme(appearance.picked.admin_theme);
+    if (validatedAdminTheme === null) {
+      delete appearance.picked.admin_theme;
+      appearance.ignoredFields.push('admin_theme');
+    } else {
+      appearance.picked.admin_theme = validatedAdminTheme;
+    }
   }
 
   // 主题地址必须是合法的 GitHub tree 地址，非法值直接丢弃，避免写进库里再被前端忽略。
@@ -969,19 +1169,28 @@ export async function handleAdminAPI(request, env, sys, loadFullSettings = null,
       const appearanceOptions = {};
 
       if (shouldSaveAppearanceOptions) {
+        const existingAppearance = await loadAppearanceOptions(env.DB);
         const nestedAppearanceOptions = settings.appearance_options || {};
         for (const field of APPEARANCE_FIELDS) {
           const value = field === 'theme_options' ? nestedAppearanceOptions.theme_options : settings[field];
           if (value !== undefined) {
-            // CSP 字段格式校验：只允许 https:// 开头的域名，逗号分隔
+            // CSP 字段格式校验：只允许合法来源，逗号分隔
             if (field === 'csp_static' || field === 'csp_api') {
               appearanceOptions[field] = sanitizeCspDomains(value);
+            } else if (field === 'csp_frame_ancestors' || field === 'csp_admin_frame_ancestors') {
+              appearanceOptions[field] = sanitizeFrameAncestorDomains(value);
             } else if (field === 'display_mode') {
               appearanceOptions[field] = normalizeDisplayMode(value);
             } else if (field === 'preferred_theme') {
               appearanceOptions[field] = normalizePreferredTheme(value);
             } else if (field === 'default_language') {
               appearanceOptions[field] = normalizeDefaultLanguage(value);
+            } else if (field === 'admin_theme') {
+              const validatedAdminTheme = validateAdminTheme(value);
+              if (validatedAdminTheme === null) {
+                return createBadRequestResponse('invalidAdminTheme');
+              }
+              appearanceOptions[field] = validatedAdminTheme;
             } else if (field === 'theme_options') {
               if (!isValidThemeOptions(value)) {
                 return createBadRequestResponse('invalidThemeOptionsFormat');
@@ -991,6 +1200,15 @@ export async function handleAdminAPI(request, env, sys, loadFullSettings = null,
               appearanceOptions[field] = value;
             }
           }
+        }
+        if (appearanceOptions.admin_theme === undefined) {
+          appearanceOptions.admin_theme = normalizeAdminTheme(existingAppearance?.admin_theme);
+        }
+        if (appearanceOptions.csp_frame_ancestors === undefined && existingAppearance?.csp_frame_ancestors) {
+          appearanceOptions.csp_frame_ancestors = sanitizeFrameAncestorDomains(existingAppearance.csp_frame_ancestors);
+        }
+        if (appearanceOptions.csp_admin_frame_ancestors === undefined && existingAppearance?.csp_admin_frame_ancestors) {
+          appearanceOptions.csp_admin_frame_ancestors = sanitizeFrameAncestorDomains(existingAppearance.csp_admin_frame_ancestors);
         }
         await env.DB.prepare(
           'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value'
@@ -1043,6 +1261,8 @@ export async function handleAdminAPI(request, env, sys, loadFullSettings = null,
             siteOptions[field] = normalizeNotificationWebhookBody(settings[field]);
           } else if (field === 'notification_template') {
             siteOptions[field] = normalizeNotificationTemplate(settings[field]);
+          } else if (field === 'cf_dns_enabled' || field === 'cf_dns_reuse_cf_token' || field === 'cf_dns_notify') {
+            siteOptions[field] = normalizeBooleanSetting(settings[field]);
           } else if (field === 'theme_url') {
             siteOptions[field] = normalizedThemeUrl;
           } else if (field === 'ua') {
@@ -1250,6 +1470,13 @@ export async function handleAdminAPI(request, env, sys, loadFullSettings = null,
       } catch (e) {
         return handleServerMutationError(env.DB, e, 'serverUpdateFailed');
       }
+
+      if (data.asset_meta !== undefined) {
+        const metaRes = await upsertAssetMeta(env.DB, id, data.asset_meta);
+        if (!metaRes.ok) {
+          return createBadRequestResponse(metaRes.error);
+        }
+      }
       
       clearServersListCache();
       scheduleAgentConfigChanged(env, ctx, id);
@@ -1287,11 +1514,16 @@ export async function handleAdminAPI(request, env, sys, loadFullSettings = null,
       try {
         // 顺序读取：settings 走缓存，真正的 D1 查询只有一次，没必要并发打同一连接。
         const servers = await env.DB.prepare('SELECT * FROM servers ORDER BY sort_order ASC').all();
+        const assetMetaMap = await getAssetMetaMap(env.DB);
+        const exportedServers = (servers.results || []).map(srv => {
+          const meta = assetMetaMap.get(String(srv.id));
+          return meta && !isAssetMetaEmpty(meta) ? { ...srv, asset_meta: meta } : srv;
+        });
         const siteSettings = await loadSiteSettings(env.DB);
         const appearanceSettings = await loadAppearanceOptions(env.DB);
         return createSuccessResponse({
           success: true,
-          servers: servers.results || [],
+          servers: exportedServers,
           settings: pickExportableSettings(siteSettings, appearanceSettings),
           message: 'serversExported'
         });
@@ -1403,6 +1635,9 @@ export async function handleAdminAPI(request, env, sys, loadFullSettings = null,
             skipped++;
             skippedIds.push(server.id);
             continue;
+          }
+          if (server.asset_meta && typeof server.asset_meta === 'object') {
+            await upsertAssetMeta(env.DB, server.id, server.asset_meta);
           }
           imported++;
         } catch (e) {

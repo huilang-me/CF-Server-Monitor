@@ -92,6 +92,11 @@
           >{{ trans.settings }}</button>
           <button
             class="tab-btn"
+            :class="{ active: activeTab === 'apiMcp' }"
+            @click="activeTab = 'apiMcp'"
+          >{{ trans.apiMcpService }}</button>
+          <button
+            class="tab-btn"
             :class="{ active: activeTab === 'database' }"
             @click="activeTab = 'database'"
           >{{ trans.dbManagement }}</button>
@@ -164,6 +169,12 @@
           @alert-message="alertMessage = $event"
         />
 
+        <ApiTokenManager
+          :trans="trans"
+          :active-tab="activeTab"
+          :api-index="selectedApiIndex"
+        />
+
         <DatabasePanel
           :trans="trans"
           :active-tab="activeTab"
@@ -177,8 +188,10 @@
           :active-tab="activeTab"
           :selected-api-index="selectedApiIndex"
           :current-theme-url="settings.theme_url"
+          :current-admin-theme="settings.admin_theme"
           :settings="settings"
-          @theme-applied="settings.theme_url = $event"
+          @theme-applied="handleVisitorThemeApplied"
+          @admin-theme-applied="handleAdminThemeApplied"
           @theme-options-applied="handleThemeOptionsApplied"
           @alert-message="alertMessage = $event"
         />
@@ -195,6 +208,7 @@
         v-model:edit-form="editForm"
         :current-server-name="currentServerName"
         :settings="settings"
+        :api-index="selectedApiIndex"
         @save="saveEdit"
         @close="closeEditModal"
         @toggle-auto-update="handleAutoUpdateToggle"
@@ -619,6 +633,7 @@ import HelpTooltip from '../../components/HelpTooltip.vue'
 import AdminLogin from './components/AdminLogin.vue'
 import ServerTable from './components/ServerTable.vue'
 import SettingsPanel from './components/SettingsPanel.vue'
+import ApiTokenManager from './components/ApiTokenManager.vue'
 import DatabasePanel from './components/DatabasePanel.vue'
 import ThemeStorePanel from './components/ThemeStorePanel.vue'
 import DonationPanel from './components/DonationPanel.vue'
@@ -644,6 +659,7 @@ import { applyMikusThemeOptions } from '../../utils/themeOptions.js'
 import { FRONTEND_WS_TIMEOUT_MINUTES_MAX, HISTORY, STORAGE } from '../../utils/constants.js'
 import { usePasswordVisibility } from '../../composables/usePasswordVisibility'
 import { useTurnstile } from './composables/useTurnstile'
+import { useAdminEditDeepLink } from './composables/useAdminEditDeepLink'
 import { detectBillingCycle, detectCurrencySymbol, normalizeBillingCycle, normalizeCurrency, normalizePrice, renewExpireDateIfNeeded } from '../../utils/server.js'
 
 const trans = useTranslation()
@@ -1021,6 +1037,11 @@ const settings = ref({
   turnstile_secret_key: '',
   cloudflare_account_id: '',
   cloudflare_token: '',
+  cf_dns_enabled: false,
+  cf_dns_token: '',
+  cf_dns_reuse_cf_token: false,
+  cf_dns_zone_id: '',
+  cf_dns_notify: true,
   jwt_secret: '',
   username: '',
   password_configured: false,
@@ -1035,6 +1056,7 @@ const settings = ref({
   custom_cm_name: '移动',
   custom_bd_name: 'BGP',
   theme_url: '',
+  admin_theme: 'builtin',
   csp_static: '',
   csp_api: '',
   ua: 'cfsm',
@@ -1064,7 +1086,7 @@ const toggleAdminPasswordChange = () => {
 }
 
 const { visibility: passwordVisible, toggle: togglePassword } = usePasswordVisibility([
-  'login', 'tgBotToken', 'tgChatId', 'notificationWebhookUrl', 'smtpPassword', 'turnstileSecret', 'cloudflareToken', 'jwtSecret', 'ua', 'appPassword', 'password', 'confirmPassword'
+  'login', 'tgBotToken', 'tgChatId', 'notificationWebhookUrl', 'smtpPassword', 'turnstileSecret', 'cloudflareToken', 'cfDnsToken', 'jwtSecret', 'ua', 'appPassword', 'password', 'confirmPassword'
 ])
 
 const {
@@ -1139,7 +1161,20 @@ const editForm = ref({
   tx_correction: '',
   auto_update: false,
   is_hidden: false,
-  offline_notify_disabled: false
+  offline_notify_disabled: false,
+  asset_meta: {
+    provider: '',
+    instance_id: '',
+    ssh_alias: '',
+    ssh_host: '',
+    ssh_port: 22,
+    ssh_user: '',
+    panel_url: '',
+    renewal_url: '',
+    purpose: '',
+    extra: {},
+    replace_extra: true
+  }
 })
 
 const createBatchEditDefaults = () => ({
@@ -1570,6 +1605,11 @@ const loadSettings = async () => {
         turnstile_secret_key: settingsData.turnstile_secret_key || '',
         cloudflare_account_id: settingsData.cloudflare_account_id || '',
         cloudflare_token: settingsData.cloudflare_token || '',
+        cf_dns_enabled: settingsData.cf_dns_enabled === 'true' || settingsData.cf_dns_enabled === true,
+        cf_dns_token: settingsData.cf_dns_token || '',
+        cf_dns_reuse_cf_token: settingsData.cf_dns_reuse_cf_token === 'true' || settingsData.cf_dns_reuse_cf_token === true,
+        cf_dns_zone_id: settingsData.cf_dns_zone_id || '',
+        cf_dns_notify: settingsData.cf_dns_notify === undefined ? true : (settingsData.cf_dns_notify === 'true' || settingsData.cf_dns_notify === true),
         jwt_secret: '',
         username: settingsData.username || '',
         password_configured: settingsData.password_configured === true,
@@ -1586,6 +1626,7 @@ const loadSettings = async () => {
         custom_bd_name: settingsData.custom_bd_name || 'BGP',
         node_1_name: settingsData.node_1_name || 'Node 1', node_2_name: settingsData.node_2_name || 'Node 2', node_3_name: settingsData.node_3_name || 'Node 3', node_4_name: settingsData.node_4_name || 'Node 4',
         theme_url: settingsData.theme_url || '',
+        admin_theme: settingsData.admin_theme || 'builtin',
         csp_static: settingsData.csp_static || '',
         csp_api: settingsData.csp_api || '',
         ua: settingsData.ua || 'cfsm',
@@ -1600,6 +1641,14 @@ const loadSettings = async () => {
   } catch (e) {
     console.error('[ERROR] Load settings failed:', e)
   }
+}
+
+const handleVisitorThemeApplied = (themeUrl) => {
+  settings.value.theme_url = themeUrl
+}
+
+const handleAdminThemeApplied = (adminTheme) => {
+  settings.value.admin_theme = adminTheme || 'builtin'
 }
 
 const handleThemeOptionsApplied = (themeOptions) => {
@@ -1738,6 +1787,7 @@ const saveSettings = async () => {
       display_mode: normalizeDisplayMode(settings.value.display_mode),
       preferred_theme: normalizePreferredThemeSetting(settings.value.preferred_theme),
       default_language: normalizeDefaultLanguageSetting(settings.value.default_language),
+      admin_theme: settings.value.admin_theme || 'builtin',
       appearance_options: {
         theme_options: themeOptionsResult.value
       },
@@ -1773,6 +1823,11 @@ const saveSettings = async () => {
       turnstile_secret_key: settings.value.turnstile_secret_key,
       cloudflare_account_id: settings.value.cloudflare_account_id,
       cloudflare_token: settings.value.cloudflare_token,
+      cf_dns_enabled: settings.value.cf_dns_enabled ? 'true' : 'false',
+      cf_dns_token: settings.value.cf_dns_token,
+      cf_dns_reuse_cf_token: settings.value.cf_dns_reuse_cf_token ? 'true' : 'false',
+      cf_dns_zone_id: settings.value.cf_dns_zone_id,
+      cf_dns_notify: settings.value.cf_dns_notify ? 'true' : 'false',
       username: settings.value.username,
       custom_ct: pingNodeValidation.values.custom_ct,
       custom_cu: pingNodeValidation.values.custom_cu,
@@ -1826,17 +1881,6 @@ const loadServers = async (options = {}) => {
       const data = result.data
       servers.value = data.servers || []
       stats.value = data.stats || { total: servers.value.length, online: 0, offline: servers.value.length, avg_cpu: 0 }
-
-      // ?edit=<serverId> 深链：列表加载完成后直接打开对应编辑弹窗，并移除参数避免重复弹出
-      const editId = route.query.edit
-      if (editId) {
-        const server = servers.value.find(s => String(s.id) === String(editId))
-        if (server) openEditModal(server)
-        // 无论是否匹配到都清理参数，避免过期 ID 留在地址栏导致后续列表刷新反复尝试
-        const query = { ...route.query }
-        delete query.edit
-        router.replace({ path: '/admin', query })
-      }
 
       const serverGroups = [...new Set(servers.value.map(s => s.server_group || trans.value.default))]
       groups.value = serverGroups
@@ -2106,7 +2150,20 @@ const createEditFormFromServer = (server) => ({
     tx_correction: server.tx_correction ?? '',
     auto_update: server.auto_update === '1' || server.auto_update === 1 || server.auto_update === true,
     is_hidden: server.is_hidden === '1',
-    offline_notify_disabled: server.offline_notify_disabled === '1'
+    offline_notify_disabled: server.offline_notify_disabled === '1',
+    asset_meta: {
+      provider: server.asset_meta?.provider || '',
+      instance_id: server.asset_meta?.instance_id || '',
+      ssh_alias: server.asset_meta?.ssh_alias || '',
+      ssh_host: server.asset_meta?.ssh_host || '',
+      ssh_port: server.asset_meta?.ssh_port ?? 22,
+      ssh_user: server.asset_meta?.ssh_user || '',
+      panel_url: server.asset_meta?.panel_url || '',
+      renewal_url: server.asset_meta?.renewal_url || '',
+      purpose: server.asset_meta?.purpose || '',
+      extra: server.asset_meta?.extra && typeof server.asset_meta.extra === 'object' ? { ...server.asset_meta.extra } : {},
+      replace_extra: true
+    }
 })
 
 const openEditModal = (server) => {
@@ -2114,6 +2171,8 @@ const openEditModal = (server) => {
   currentServerName.value = server.name || ''
   showEditModal.value = true
 }
+
+useAdminEditDeepLink({ route, router, isLoggedIn, servers, activeTab, openEditModal })
 
 const closeEditModal = () => {
   cancelAutoUpdateWarning()
@@ -2259,7 +2318,8 @@ const saveEdit = async () => {
     tx_correction: editForm.value.tx_correction,
     auto_update: editForm.value.auto_update ? '1' : '0',
     is_hidden: editForm.value.is_hidden ? '1' : '0',
-    offline_notify_disabled: editForm.value.offline_notify_disabled ? '1' : '0'
+    offline_notify_disabled: editForm.value.offline_notify_disabled ? '1' : '0',
+    asset_meta: editForm.value.asset_meta
   }
 
   try {
