@@ -8,6 +8,7 @@ import { updateDatabase, addServerColumns } from '../database/updateDatabase.js'
 import { HISTORY_PARTITION_PICK_SQL, insertServerWithPartition } from '../database/indexOptimization.js';
 import { getAllServers, getServerDetail, clearServersListCache } from '../utils/cache.js';
 import { mergeMetricsIntoServer } from '../utils/metrics.js';
+import { parseFrameAncestorOrigins } from '../utils/csp.js';
 import { GB, getTrafficUsageBytes, normalizePct, normalizePctOrNull, normalizeTrafficLimitGb } from '../utils/traffic.js';
 import {
   APPEARANCE_FIELDS,
@@ -1566,6 +1567,8 @@ export async function patchSettingsForHarness(env, ctx, principal, patchInput = 
     if (patch[field] !== undefined) {
       if (field === 'csp_static' || field === 'csp_api') {
         appearanceUpdates[field] = sanitizeCspDomains(patch[field]);
+      } else if (field === 'csp_frame_ancestors' || field === 'csp_admin_frame_ancestors') {
+        appearanceUpdates[field] = parseFrameAncestorOrigins(patch[field]).join(',');
       } else if (field === 'display_mode') {
         appearanceUpdates[field] = normalizeDisplayMode(patch[field]);
       } else if (field === 'preferred_theme') {

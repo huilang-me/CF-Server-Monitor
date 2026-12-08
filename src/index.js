@@ -21,6 +21,7 @@ import { getServerDetail, getMetricsHistoryCache, setMetricsHistoryCache, getCac
 import { AppError, createSuccessResponse, createUnauthorizedResponse, createBadRequestResponse, createNotFoundResponse, createErrorResponse } from './utils/errors.js';
 import { verifyTurnstileToken } from './utils/common.js';
 import { getCorsAllowedOrigins, createOptionsResponse, applyCors } from './utils/cors.js';
+import { parseFrameAncestorOrigins } from './utils/csp.js';
 import { getRemoteVersion } from './utils/version.js';
 import {
   HISTORY_ALL_QUERY_COLUMNS
@@ -380,6 +381,8 @@ export default {
           admin_theme: publicAdminTheme,
           admin_theme_mode: adminThemeMode,
           theme_options: appearanceOptions.theme_options || {},
+          embed_allowed_origins: parseFrameAncestorOrigins(appearanceOptions.csp_frame_ancestors),
+          admin_embed_allowed_origins: parseFrameAncestorOrigins(appearanceOptions.csp_admin_frame_ancestors),
           verified: verified,
           turnstile_verified: turnstileVerified,
           frontend_ws_timeout_minutes: Number(normalizeFrontendWsTimeoutMinutes(sys.frontend_ws_timeout_minutes)),

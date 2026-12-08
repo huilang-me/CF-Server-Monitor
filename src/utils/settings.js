@@ -11,7 +11,7 @@ import {
   normalizeNotificationLanguagePreference
 } from '../shared/languages.js';
 
-export const APPEARANCE_FIELDS = ['site_title', 'custom_bg', 'custom_bg_mobile', 'favicon', 'custom_head', 'custom_script', 'csp_static', 'csp_api', 'display_mode', 'preferred_theme', 'default_language', 'admin_theme', 'theme_options'];
+export const APPEARANCE_FIELDS = ['site_title', 'custom_bg', 'custom_bg_mobile', 'favicon', 'custom_head', 'custom_script', 'csp_static', 'csp_api', 'csp_frame_ancestors', 'csp_admin_frame_ancestors', 'display_mode', 'preferred_theme', 'default_language', 'admin_theme', 'theme_options'];
 
 export const BUILTIN_ADMIN_THEMES = ['builtin'];
 export const ADMIN_THEME_FOLLOW = 'follow';
@@ -42,6 +42,8 @@ export const SETTINGS_EXCLUDED_FIELDS = [
   'resource_alert_rules',
   'csp_static',
   'csp_api',
+  'csp_frame_ancestors',
+  'csp_admin_frame_ancestors',
   'servers_optimized'
 ];
 
@@ -121,6 +123,8 @@ const defaults = {
   custom_script: '',
   csp_static: '',
   csp_api: '',
+  csp_frame_ancestors: '',
+  csp_admin_frame_ancestors: '',
   display_mode: 'ring',
   preferred_theme: 'auto',
   default_language: 'auto',

@@ -14,6 +14,7 @@ import { isValidTrafficCorrection, normalizeConnectionMode, normalizePingMode, n
 import { scheduleAgentConfigChanged, scheduleAgentReportModeChanged } from '../utils/agentConfigNotify.js';
 import { detectBillingCycle, detectCurrencySymbol, normalizeBillingCycle, normalizeCurrency, normalizePrice, renewExpireDateIfNeeded } from '../utils/serverBilling.js';
 import { THEME_PREVIEW_AUTH_TTL_SECONDS } from '../utils/config.js';
+import { parseFrameAncestorOrigins } from '../utils/csp.js';
 import { handlePasskeyAction } from './passkey.js';
 import { handleApiTokenAdminAction } from './adminTokens.js';
 import {
@@ -128,6 +129,11 @@ function sanitizeCspDomains(input) {
     .filter(Boolean)
     .filter((domain, index, arr) => arr.indexOf(domain) === index)
     .join(',');
+}
+
+function sanitizeFrameAncestorDomains(input) {
+  if (!input || typeof input !== 'string') return '';
+  return parseFrameAncestorOrigins(input).join(',');
 }
 
 function normalizeCspOrigin(value) {
@@ -1128,13 +1134,16 @@ export async function handleAdminAPI(request, env, sys, loadFullSettings = null,
       const appearanceOptions = {};
 
       if (shouldSaveAppearanceOptions) {
+        const existingAppearance = await loadAppearanceOptions(env.DB);
         const nestedAppearanceOptions = settings.appearance_options || {};
         for (const field of APPEARANCE_FIELDS) {
           const value = field === 'theme_options' ? nestedAppearanceOptions.theme_options : settings[field];
           if (value !== undefined) {
-            // CSP 字段格式校验：只允许 https:// 开头的域名，逗号分隔
+            // CSP 字段格式校验：只允许合法来源，逗号分隔
             if (field === 'csp_static' || field === 'csp_api') {
               appearanceOptions[field] = sanitizeCspDomains(value);
+            } else if (field === 'csp_frame_ancestors' || field === 'csp_admin_frame_ancestors') {
+              appearanceOptions[field] = sanitizeFrameAncestorDomains(value);
             } else if (field === 'display_mode') {
               appearanceOptions[field] = normalizeDisplayMode(value);
             } else if (field === 'preferred_theme') {
@@ -1158,8 +1167,13 @@ export async function handleAdminAPI(request, env, sys, loadFullSettings = null,
           }
         }
         if (appearanceOptions.admin_theme === undefined) {
-          const existingAppearance = await loadAppearanceOptions(env.DB);
           appearanceOptions.admin_theme = normalizeAdminTheme(existingAppearance?.admin_theme);
+        }
+        if (appearanceOptions.csp_frame_ancestors === undefined && existingAppearance?.csp_frame_ancestors) {
+          appearanceOptions.csp_frame_ancestors = sanitizeFrameAncestorDomains(existingAppearance.csp_frame_ancestors);
+        }
+        if (appearanceOptions.csp_admin_frame_ancestors === undefined && existingAppearance?.csp_admin_frame_ancestors) {
+          appearanceOptions.csp_admin_frame_ancestors = sanitizeFrameAncestorDomains(existingAppearance.csp_admin_frame_ancestors);
         }
         await env.DB.prepare(
           'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value'

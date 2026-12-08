@@ -11,6 +11,7 @@ import {
 } from '../utils/config.js';
 import {
   parseCspOrigins,
+  parseFrameAncestorOrigins,
   buildApiDomainsWithWs,
   buildCspHeader,
   buildBackgroundStyle,
@@ -123,7 +124,7 @@ function getEnvApiBases(env) {
   return parseCspOrigins(env?.API_BASE || '');
 }
 
-function injectAppearanceSettings(html, settings, env = {}) {
+function injectAppearanceSettings(html, settings, env = {}, { isAdmin = false } = {}) {
   let modifiedHtml = stripCspMeta(html);
 
   modifiedHtml = injectTitle(modifiedHtml, settings.site_title || DEFAULT_SITE_TITLE);
@@ -140,7 +141,10 @@ function injectAppearanceSettings(html, settings, env = {}) {
     ...parseCspOrigins(cspApi)
   ];
   const apiDomains = buildApiDomainsWithWs(rawApiDomains);
-  const csp = buildCspHeader({ staticDomains, apiDomains });
+  const frameAncestors = parseFrameAncestorOrigins(
+    isAdmin ? settings.csp_admin_frame_ancestors : settings.csp_frame_ancestors
+  );
+  const csp = buildCspHeader({ staticDomains, apiDomains, frameAncestors });
 
   if (settings.custom_head) {
     modifiedHtml = insertBeforeHeadClose(modifiedHtml, settings.custom_head);
@@ -160,7 +164,8 @@ function injectAppearanceSettings(html, settings, env = {}) {
 
   return {
     html: modifiedHtml,
-    csp
+    csp,
+    allowFraming: frameAncestors.length > 0
   };
 }
 
@@ -480,14 +485,24 @@ async function loadAdminThemeHtml(themeUrl, { requireAdminHtml = true, assetPref
   return normalizeThemeAssetUrls(await indexRes.text(), assetPrefix);
 }
 
-function buildHtmlResponse(html, settings, request, env = {}, previewThemeUrl = '', previewAdminThemeUrl = '') {
-  const rendered = injectAppearanceSettings(html, settings, env);
+function buildHtmlResponse(
+  html,
+  settings,
+  request,
+  env = {},
+  previewThemeUrl = '',
+  previewAdminThemeUrl = '',
+  { isAdmin = false } = {}
+) {
+  const rendered = injectAppearanceSettings(html, settings, env, { isAdmin });
   const headers = new Headers({
     'Content-Type': 'text/html;charset=UTF-8',
     'X-Content-Type-Options': 'nosniff',
-    'X-Frame-Options': 'DENY',
     'Content-Security-Policy': rendered.csp
   });
+  if (!rendered.allowFraming) {
+    headers.set('X-Frame-Options', 'DENY');
+  }
 
   if (previewThemeUrl) {
     headers.append('Set-Cookie', buildPreviewCookie(request, previewThemeUrl, PREVIEW_COOKIE));
@@ -630,7 +645,7 @@ export async function serveFrontend(request, env, settings = null) {
           assetPrefix
         });
         if (adminHtml) {
-          return buildHtmlResponse(adminHtml, settings, request, env, '', previewAdminThemeUrl);
+          return buildHtmlResponse(adminHtml, settings, request, env, '', previewAdminThemeUrl, { isAdmin: true });
         }
       }
     }
@@ -638,7 +653,7 @@ export async function serveFrontend(request, env, settings = null) {
     const files = await loadFrontendFiles(env);
     const html = files['dashboard.html'];
     if (html) {
-      return buildHtmlResponse(html, settings, request, env);
+      return buildHtmlResponse(html, settings, request, env, '', '', { isAdmin: true });
     }
     return new Response('Frontend not available. Please build the frontend first with `npm run build:frontend`.', {
       status: 503,
