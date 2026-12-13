@@ -640,7 +640,7 @@ import {
 import { normalizeLanguagePreference, normalizeNotificationLanguagePreference, t, useTranslation } from '../../utils/i18n'
 import { PING_NODE_FIELDS, validatePingNode } from '../../utils/pingNode.js'
 import { normalizeDisplayMode, resolveDisplayMode } from '../../utils/displayMode.js'
-import { applyMikusThemeOptions } from '../../utils/themeOptions.js'
+import { applyCustomColors, applyMikusThemeOptions } from '../../utils/themeOptions.js'
 import { FRONTEND_WS_TIMEOUT_MINUTES_MAX, HISTORY, STORAGE } from '../../utils/constants.js'
 import { usePasswordVisibility } from '../../composables/usePasswordVisibility'
 import { useTurnstile } from './composables/useTurnstile'
@@ -1329,6 +1329,9 @@ const copyServerSpec = async ({ key, text } = {}) => {
 
 const completeLogin = async () => {
   loginForm.value.password = ''
+  if (appConfig && selectedApiIndex.value === 0) {
+    appConfig.authorization = true
+  }
   isLoggedIn.value = true
   syncApiIndexQuery()
   clearTurnstile()
@@ -1419,9 +1422,13 @@ const handlePasskeyLogin = async () => {
 const logout = async () => {
   try {
     await adminApiForSite({ action: 'logout' })
-  } catch (_) {
+  } catch (e) {
+    console.warn('[WARN] Logout request failed:', e)
   }
   apiLogout()
+  if (appConfig && selectedApiIndex.value === 0) {
+    appConfig.authorization = false
+  }
   isLoggedIn.value = false
   latestAgentVersion.value = ''
   clearTurnstile()
@@ -1430,8 +1437,17 @@ const logout = async () => {
 }
 
 const checkLoginStatus = () => {
+  if (selectedApiIndex.value === 0 && !appConfig?.config_error && Object.prototype.hasOwnProperty.call(appConfig || {}, 'authorization')) {
+    if (appConfig.authorization === true) {
+      return true
+    }
+    if (localStorage.getItem(STORAGE.JWT_TOKEN)) {
+      localStorage.removeItem(STORAGE.JWT_TOKEN)
+    }
+    return false
+  }
   const token = localStorage.getItem(STORAGE.JWT_TOKEN)
-  return !!token || appConfig?.authorization === true
+  return !!token
 }
 
 const initAdmin = async () => {
@@ -1592,6 +1608,10 @@ const loadSettings = async () => {
         app_password: settingsData.app_password || ''
       }
       applyMikusThemeOptions(settingsData.theme_options)
+      applyCustomColors(settingsData.theme_options)
+      if (appConfig && selectedApiIndex.value === 0) {
+        appConfig.theme_options = settingsData.theme_options || {}
+      }
       changeAdminPassword.value = !settings.value.password_configured || !String(settings.value.username || '').trim()
       apiSecret.value = data.api_secret || ''
       // 只有已保存到服务端的自动发现开关才提供复制安装命令，避免复制出当前并未生效的命令
@@ -1605,6 +1625,10 @@ const loadSettings = async () => {
 const handleThemeOptionsApplied = (themeOptions) => {
   settings.value.theme_options = formatThemeOptions(themeOptions)
   applyMikusThemeOptions(themeOptions)
+  applyCustomColors(themeOptions)
+  if (appConfig && selectedApiIndex.value === 0) {
+    appConfig.theme_options = themeOptions || {}
+  }
 }
 
 watch(
@@ -1804,6 +1828,10 @@ const saveSettings = async () => {
     if (!result.error) {
       saveResult.value = { success: true }
       applyMikusThemeOptions(themeOptionsResult.value)
+      applyCustomColors(themeOptionsResult.value)
+      if (appConfig && selectedApiIndex.value === 0) {
+        appConfig.theme_options = themeOptionsResult.value || {}
+      }
       clearAdminPasswordInputs()
       changeAdminPassword.value = false
       settings.value.jwt_secret = ''

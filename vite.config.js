@@ -65,37 +65,45 @@ function envPlugin() {
   }
 }
 
-export default defineConfig({
-  plugins: [vue(), mkcert(), envPlugin()],
-  base: process.env.VITE_BASE || '/',
-  resolve: {
-    alias: {
-      '@': path.resolve(__dirname, 'src/frontend')
-    }
-  },
-  build: {
-    outDir: 'dist',
-    assetsDir: 'static',
-    emptyOutDir: true,
-    rollupOptions: {
-      output: {
-        entryFileNames: 'static/[name]-[hash].js',
-        chunkFileNames: 'static/[name]-[hash].js',
-        assetFileNames: 'static/[name]-[hash].[ext]'
+export default defineConfig(({ command, mode }) => {
+  const enableMkcert =
+    command === 'serve' &&
+    mode !== 'test' &&
+    process.env.NODE_ENV !== 'test' &&
+    process.env.DISABLE_MKCERT !== '1'
+
+  return {
+    plugins: [vue(), ...(enableMkcert ? [mkcert()] : []), envPlugin()],
+    base: process.env.VITE_BASE || '/',
+    resolve: {
+      alias: {
+        '@': path.resolve(__dirname, 'src/frontend')
       }
-    }
-  },
-  server: {
-    https: true,
-    port: 5173,
-    proxy: {
-      '/api': createWorkerProxy(),
-      '/admin/api': createWorkerProxy(),
-      '/theme': createWorkerProxy(),
-      '/update': createWorkerProxy(),
-      '/updateDatabase': createWorkerProxy(),
-      '/clearHistory': createWorkerProxy(),
-      '/__do': createWorkerProxy()
+    },
+    build: {
+      outDir: 'dist',
+      assetsDir: 'static',
+      emptyOutDir: true,
+      rollupOptions: {
+        output: {
+          entryFileNames: 'static/[name]-[hash].js',
+          chunkFileNames: 'static/[name]-[hash].js',
+          assetFileNames: 'static/[name]-[hash].[ext]'
+        }
+      }
+    },
+    server: {
+      https: enableMkcert,
+      port: 5173,
+      proxy: {
+        '/api': createWorkerProxy(),
+        '/admin/api': createWorkerProxy(),
+        '/theme': createWorkerProxy(),
+        '/update': createWorkerProxy(),
+        '/updateDatabase': createWorkerProxy(),
+        '/clearHistory': createWorkerProxy(),
+        '/__do': createWorkerProxy()
+      }
     }
   }
 })

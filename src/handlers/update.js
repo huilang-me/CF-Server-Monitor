@@ -864,7 +864,7 @@ async function forwardWebSocketUpgrade(request, env, internalPath, logPrefix) {
 }
 
 export async function handleWebSocketUpgrade(request, env) {
-  const settings = await loadSiteSettings(env.DB, { forceRefresh: true });
+  const settings = await loadSiteSettings(env.DB, { env, forceRefresh: true });
   // 私有站点的实时订阅：登录态或第三方 App 口令任一通过即可。
   const authorized = settings?.is_public === 'true'
     || await checkWebSocketAuth(request, env, settings)
@@ -884,7 +884,7 @@ export async function handleWebSocketUpgrade(request, env) {
 }
 
 export async function handleUpdateWebSocketUpgrade(request, env) {
-  const settings = await loadSiteSettings(env.DB);
+  const settings = await loadSiteSettings(env.DB, { env });
   if (!isWssReportConfigured(settings)) {
     return createAgentWssDisabledResponse();
   }

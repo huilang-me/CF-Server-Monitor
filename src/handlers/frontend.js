@@ -499,7 +499,7 @@ export async function serveFrontend(request, env, settings = null) {
   const path = url.pathname;
 
   if (!settings) {
-    settings = await loadSettings(env.DB);
+    settings = await loadSettings(env.DB, { env });
   }
 
   if (request.method === 'GET' && path.startsWith('/assets/')) {

@@ -63,13 +63,61 @@ const createHeaders = (includeAuth = true, includeTurnstile = true, baseUrl = nu
   return headers
 }
 
+const pendingAuthVerifyByBase = new Map()
+
+const syncRefreshedToken = (res) => {
+  const refreshedToken = res?.headers?.get?.('X-Refreshed-Token')
+  if (refreshedToken) {
+    localStorage.setItem(STORAGE.JWT_TOKEN, refreshedToken)
+  }
+}
+
+const verifyAuthSession = async (baseUrl = null) => {
+  const base = baseUrl || getApiBases()[0] || ''
+  if (pendingAuthVerifyByBase.has(base)) {
+    return pendingAuthVerifyByBase.get(base)
+  }
+
+  const promise = (async () => {
+    try {
+      const headers = createHeaders(true, false, base, { includeTurnstileVerified: false })
+      const res = await doFetch(`${base}/api/config`, {
+        method: 'GET',
+        headers,
+        credentials: 'include'
+      }, DEFAULT_REQUEST_TIMEOUT_MS)
+      syncRefreshedToken(res)
+      if (!res.ok) {
+        console.warn('Auth verification returned non-OK status:', res.status)
+        return { confirmedUnauthenticated: false, status: res.status }
+      }
+      const data = await res.json()
+      const authorized = data?.authorization === true
+      return { confirmedUnauthenticated: !authorized, authorized, status: res.status }
+    } catch (err) {
+      console.error('Failed to verify auth session:', err)
+      return { confirmedUnauthenticated: false, status: 0 }
+    } finally {
+      pendingAuthVerifyByBase.delete(base)
+    }
+  })()
+
+  pendingAuthVerifyByBase.set(base, promise)
+  return promise
+}
+
 const handleResponse = async (res, options = {}) => {
-  const { autoRedirect = true, baseUrl = null } = options
+  const { autoRedirect = true, baseUrl = null, skipAuthVerify = false } = options
   
   if (res.status === 401) {
-    localStorage.removeItem(STORAGE.JWT_TOKEN)
-    if (autoRedirect) {
-      redirectToAdminLogin()
+    if (!skipAuthVerify) {
+      const verifyResult = await verifyAuthSession(baseUrl)
+      if (verifyResult.confirmedUnauthenticated) {
+        localStorage.removeItem(STORAGE.JWT_TOKEN)
+        if (autoRedirect) {
+          redirectToAdminLogin()
+        }
+      }
     }
     return { error: DEFAULT_ERROR_MESSAGES[401], status: 401 }
   }
@@ -82,7 +130,9 @@ const handleResponse = async (res, options = {}) => {
     }
     return { error: DEFAULT_ERROR_MESSAGES[403], status: 403 }
   }
-  
+
+  syncRefreshedToken(res)
+
   if (!res.ok) {
     let errorMessage = DEFAULT_ERROR_MESSAGES[res.status] || 'Request failed'
     let errorCode = res.status
@@ -133,7 +183,7 @@ const doFetch = async (url, init, timeoutMs = null) => {
 }
 
 const request = async (method, url, body, options = {}) => {
-  const { includeAuth = true, includeTurnstile = true, autoRedirect = true, baseUrl = null, timeoutMs = null } = options
+  const { includeAuth = true, includeTurnstile = true, autoRedirect = true, baseUrl = null, timeoutMs = null, skipAuthVerify = false } = options
   const headers = createHeaders(includeAuth, includeTurnstile, baseUrl, options)
   const base = baseUrl || getApiBases()[0]
 
@@ -144,7 +194,7 @@ const request = async (method, url, body, options = {}) => {
       body: body != null ? JSON.stringify(body) : undefined,
       credentials: 'include'
     }, timeoutMs)
-    return { ...(await handleResponse(res, { autoRedirect, baseUrl: base })), baseUrl: base }
+    return { ...(await handleResponse(res, { autoRedirect, baseUrl: base, skipAuthVerify: skipAuthVerify || url.startsWith('/api/config') })), baseUrl: base }
   } catch (e) {
     if (e.name === 'AbortError') {
       return { error: 'timeout', status: 0, baseUrl: base, timeout: true }
@@ -154,7 +204,7 @@ const request = async (method, url, body, options = {}) => {
 }
 
 const fetchWithBase = async (baseUrl, url, options, method = 'GET', body = null) => {
-  const { includeAuth = true, includeTurnstile = true, autoRedirect = true, timeoutMs = null } = options
+  const { includeAuth = true, includeTurnstile = true, autoRedirect = true, timeoutMs = null, skipAuthVerify = false } = options
   const headers = createHeaders(includeAuth, includeTurnstile, baseUrl, options)
 
   try {
@@ -164,7 +214,7 @@ const fetchWithBase = async (baseUrl, url, options, method = 'GET', body = null)
       body,
       credentials: 'include'
     }, timeoutMs)
-    const result = await handleResponse(res, { autoRedirect, baseUrl })
+    const result = await handleResponse(res, { autoRedirect, baseUrl, skipAuthVerify: skipAuthVerify || url.startsWith('/api/config') })
     return { ...result, baseUrl }
   } catch (e) {
     if (e.name === 'AbortError') {

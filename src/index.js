@@ -8,7 +8,7 @@ import { handleServerAPI, handleServersAPI } from './handlers/dashboard.js';
 import { handleTheme } from './handlers/theme.js';
 import { isValidThemeOptions, loadSettings, loadSiteSettings, loadAppearanceOptions, normalizeFrontendWsTimeoutMinutes, normalizeLongHistoryPoints, saveThemeOptions, setDebug, debug } from './utils/settings.js';
 import { omitNullLossProbeFields } from './handlers/dashboard.js';
-import { checkAuth, hasAppPasswordAccess, simpleAuthResponse } from './middleware/auth.js';
+import { applyAuthRefreshHeaders, authenticateRequest, checkAuth, hasAppPasswordAccess, simpleAuthResponse } from './middleware/auth.js';
 import { getServerDetail, getMetricsHistoryCache, setMetricsHistoryCache, getCacheDuration } from './utils/cache.js';
 import { AppError, createSuccessResponse, createUnauthorizedResponse, createBadRequestResponse, createNotFoundResponse, createErrorResponse } from './utils/errors.js';
 import { verifyTurnstileToken } from './utils/common.js';
@@ -40,7 +40,7 @@ function cleanThemeAssetResponse(response) {
 }
 
 async function getEncryptionKey(env, sys) {
-  let secret = (sys && sys.jwt_secret) || env.TURNSTILE_SECRET_KEY || env.API_SECRET || 'default_secret_key_for_turnstile_encryption';
+  let secret = env?.JWT_SECRET || (sys && sys.jwt_secret) || env.TURNSTILE_SECRET_KEY || env.API_SECRET || 'default_secret_key_for_turnstile_encryption';
   secret += '_turnstile';
   const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(secret));
   const keyMaterial = await crypto.subtle.importKey(
@@ -110,7 +110,7 @@ async function fetchHistoryData(env, request, id, hours, columns, sys = null) {
   }
   
   if (!sys) {
-    sys = await loadSiteSettings(env.DB);
+    sys = await loadSiteSettings(env.DB, { env });
   }
   const isLoggedIn = await checkAuth(request, env, sys);
   // App 口令与登录态等价，只放宽只读范围：私有站点、隐藏服务器与超过 24 小时的历史。
@@ -214,7 +214,7 @@ export default {
 
     if (method === 'GET' && path.startsWith('/assets/')) {
       try {
-        const themeAssetResponse = await serveFrontend(request, env, await loadSettings(env.DB));
+        const themeAssetResponse = await serveFrontend(request, env, await loadSettings(env.DB, { env }));
         if (themeAssetResponse.headers.get('X-CFSM-Theme-Asset') === '1') {
           return applyCors(cleanThemeAssetResponse(themeAssetResponse), request, corsAllowedOrigins);
         }
@@ -244,7 +244,7 @@ export default {
     let sys = null;
 
     if (isApiRequest && !isTurnstileBypassed(path)) {
-      sys = await loadSiteSettings(env.DB);
+      sys = await loadSiteSettings(env.DB, { env });
       const turnstileEnabled = sys.turnstile_enabled === 'true';
       const turnstileSecretKey = sys.turnstile_secret_key || '';
       
@@ -270,13 +270,13 @@ export default {
 
     async function ensureSiteSettings() {
       if (!sys) {
-        sys = await loadSiteSettings(env.DB);
+        sys = await loadSiteSettings(env.DB, { env });
       }
       return sys;
     }
 
     async function ensureFullSettings() {
-      sys = await loadSettings(env.DB);
+      sys = await loadSettings(env.DB, { env });
       return sys;
     }
 
@@ -313,10 +313,11 @@ export default {
           }
         }
 
-        const isLoggedIn = await checkAuth(request, env, sys);
+        const auth = await authenticateRequest(request, env, sys);
+        const isLoggedIn = auth.authenticated;
         const remoteVersion = isLoggedIn ? await getRemoteVersion() : null;
 
-        return createSuccessResponse({
+        const response = createSuccessResponse({
           version: CURRENT_VERSION,
           ...(isLoggedIn ? {
             last_workers_version: remoteVersion?.workers || null,
@@ -349,6 +350,7 @@ export default {
             hours: DASHBOARD_LATENCY_WINDOW_HOURS
           }
         });
+        return applyAuthRefreshHeaders(response, request, auth, sys, { noStore: true });
       }},
       { method: 'GET', path: '/theme', handler: async () => {
         const themeResult = await handleTheme()
@@ -369,29 +371,30 @@ export default {
       }},
       { method: 'POST', path: '/api/theme_options', handler: async () => {
         await ensureSiteSettings();
-        if (!await checkAuth(request, env, sys)) {
-          return simpleAuthResponse();
+        const auth = await authenticateRequest(request, env, sys);
+        if (!auth.authenticated) {
+          return applyAuthRefreshHeaders(simpleAuthResponse(), request, auth, sys, { noStore: true });
         }
 
         let data;
         try {
           data = await request.json();
         } catch (_) {
-          return createBadRequestResponse('invalidJson');
+          return applyAuthRefreshHeaders(createBadRequestResponse('invalidJson'), request, auth, sys, { noStore: true });
         }
 
         const themeOptions = data?.theme_options;
         if (!isValidThemeOptions(themeOptions)) {
-          return createBadRequestResponse('invalidThemeOptionsFormat');
+          return applyAuthRefreshHeaders(createBadRequestResponse('invalidThemeOptionsFormat'), request, auth, sys, { noStore: true });
         }
 
         await saveThemeOptions(env.DB, themeOptions);
         sys.theme_options = themeOptions;
-        return createSuccessResponse({
+        return applyAuthRefreshHeaders(createSuccessResponse({
           success: true,
           theme_options: themeOptions,
           message: 'updateSuccess'
-        });
+        }), request, auth, sys, { noStore: true });
       }},
       { method: 'GET', path: '/api/server', handler: async () => {
         await ensureSiteSettings();
@@ -459,7 +462,7 @@ export default {
       }
     }
 
-    const fullSettings = await loadSettings(env.DB);
+    const fullSettings = await loadSettings(env.DB, { env });
     const frontendResponse = await serveFrontend(request, env, fullSettings);
     return applyCors(frontendResponse, request, corsAllowedOrigins);
   },
@@ -479,6 +482,7 @@ export default {
       } else {
         // 两项检测共用本轮设置，避免偶数分钟再次强制刷新。
         const siteSettings = await loadSiteSettings(env.DB, {
+          env,
           forceRefresh: !!env.METRICS_BROADCASTER && minute % 2 === 0
         });
         debug('[Cron] 开始执行离线节点检测');

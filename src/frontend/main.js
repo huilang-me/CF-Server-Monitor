@@ -86,6 +86,7 @@ async function fetchConfig() {
     }
 
     if (result.error) {
+      console.warn('Failed to fetch config:', result.error)
       return {
         turnstile_enabled: false,
         turnstile_login_enabled: false,
@@ -98,12 +99,16 @@ async function fetchConfig() {
         last_agent_version: '',
         frontend_ws_timeout_minutes: 0,
         theme_options: {},
-        verified: false
+        verified: false,
+        is_public: true,
+        authorization: false,
+        config_error: true
       }
     }
 
     const data = result.data
     if (!data) {
+      console.warn('Failed to fetch config: empty response')
       return {
         turnstile_enabled: false,
         turnstile_login_enabled: false,
@@ -116,7 +121,10 @@ async function fetchConfig() {
         last_agent_version: '',
         frontend_ws_timeout_minutes: 0,
         theme_options: {},
-        verified: false
+        verified: false,
+        is_public: true,
+        authorization: false,
+        config_error: true
       }
     }
 
@@ -184,7 +192,10 @@ async function fetchConfig() {
     last_agent_version: '',
     frontend_ws_timeout_minutes: 0,
     theme_options: {},
-    verified: false
+    verified: false,
+    is_public: true,
+    authorization: false,
+    config_error: true
   }
 }
 
@@ -334,7 +345,7 @@ async function initApp() {
         default_language: normalizeLanguagePreference(first.data.default_language),
         frontend_ws_timeout_minutes: normalizeLiveSocketTimeoutMinutes(first.data.frontend_ws_timeout_minutes),
         theme_options: normalizeThemeOptions(first.data.theme_options)
-      } : { turnstile_enabled: false, turnstile_login_enabled: false, turnstile_site_key: '', turnstile_api_index: 0, version: '', last_workers_version: '', last_agent_version: '', verified: false, is_public: true, authorization: false, site_title: '', display_mode: 'bar', preferred_theme: 'auto', default_language: 'auto', frontend_ws_timeout_minutes: 0, theme_options: {} }
+      } : { turnstile_enabled: false, turnstile_login_enabled: false, turnstile_site_key: '', turnstile_api_index: 0, version: '', last_workers_version: '', last_agent_version: '', verified: false, is_public: true, authorization: false, config_error: true, site_title: '', display_mode: 'bar', preferred_theme: 'auto', default_language: 'auto', frontend_ws_timeout_minutes: 0, theme_options: {} }
       if (sharedTurnstileSite) {
         config.turnstile_enabled = true
         config.turnstile_site_key = sharedTurnstileSite.siteKey
@@ -343,8 +354,9 @@ async function initApp() {
       if (config.version) VERSION.value = config.version
       LAST_WORKERS_VERSION.value = config.last_workers_version || ''
       LAST_AGENT_VERSION.value = config.last_agent_version || ''
-    } catch (_) {
-      config = { turnstile_enabled: false, turnstile_login_enabled: false, turnstile_site_key: '', turnstile_api_index: 0, version: '', last_workers_version: '', last_agent_version: '', verified: false, is_public: true, authorization: false, site_title: '', display_mode: 'bar', preferred_theme: 'auto', default_language: 'auto', frontend_ws_timeout_minutes: 0, theme_options: {} }
+    } catch (error) {
+      console.error('Failed to fetch multi-site config:', error)
+      config = { turnstile_enabled: false, turnstile_login_enabled: false, turnstile_site_key: '', turnstile_api_index: 0, version: '', last_workers_version: '', last_agent_version: '', verified: false, is_public: true, authorization: false, config_error: true, site_title: '', display_mode: 'bar', preferred_theme: 'auto', default_language: 'auto', frontend_ws_timeout_minutes: 0, theme_options: {} }
     }
   } else {
     config = await fetchConfig()

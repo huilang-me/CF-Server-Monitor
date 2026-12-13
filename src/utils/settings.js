@@ -746,9 +746,13 @@ async function ensurePersistedJwtSecret(db, result, siteOptions) {
 
 export async function loadSiteSettings(db, options = {}) {
   const forceRefresh = options === true || Boolean(options && options.forceRefresh);
+  const envJwtSecret = isValidJwtSecret(options?.env?.JWT_SECRET) ? options.env.JWT_SECRET : '';
   const now = Date.now();
   if (!forceRefresh && cachedSiteSettings && now < siteSettingsCacheExpiry) {
     debug('Settings缓存命中');
+    if (envJwtSecret && cachedSiteSettings.jwt_secret !== envJwtSecret) {
+      cachedSiteSettings.jwt_secret = envJwtSecret;
+    }
     return cachedSiteSettings;
   }
   debug('Settings缓存更新');
@@ -772,7 +776,9 @@ export async function loadSiteSettings(db, options = {}) {
     }
     copyFields(result, siteOptions, SITE_FIELDS);
 
-    if (!isValidJwtSecret(siteOptions?.jwt_secret) || !isValidJwtSecret(result.jwt_secret)) {
+    if (envJwtSecret) {
+      result.jwt_secret = envJwtSecret;
+    } else if (!isValidJwtSecret(siteOptions?.jwt_secret) || !isValidJwtSecret(result.jwt_secret)) {
       result.jwt_secret = await ensurePersistedJwtSecret(db, result, siteOptions);
     }
     result.tg_notify = normalizeTgNotify(result.tg_notify);
@@ -866,6 +872,11 @@ export async function loadAppearanceOptions(db) {
     normalizeAppearanceOptions(result);
   } catch (e) {
     console.error('加载外观设置失败:', e);
+    if (cachedAppearanceOptions) {
+      appearanceOptionsCacheExpiry = now + SITE_SETTINGS_CACHE_TTL_MS;
+      return cachedAppearanceOptions;
+    }
+    return result;
   }
 
   cachedAppearanceOptions = result;
@@ -926,9 +937,9 @@ export async function saveAppearanceOptions(db, updates = {}) {
   return appearanceOptions;
 }
 
-export async function loadSettings(db) {
+export async function loadSettings(db, options = {}) {
   const [siteSettings, appearanceOptions] = await Promise.all([
-    loadSiteSettings(db),
+    loadSiteSettings(db, options),
     loadAppearanceOptions(db)
   ]);
   return { ...defaults, ...siteSettings, ...appearanceOptions };

@@ -90,7 +90,6 @@
 import { inject, onUnmounted, ref } from 'vue'
 import { http } from '../utils/http'
 import { useTranslation } from '../utils/i18n'
-import { STORAGE } from '../utils/constants'
 import {
   applyCustomColors,
   applyMikusThemeOptions,
@@ -184,11 +183,6 @@ const saveConfig = async () => {
   const count = Number(countValue.value)
   if (countValue.value === '' || !Number.isInteger(count) || count < MIN_THREE_NET_PANEL_COUNT || count > MAX_THREE_NET_PANEL_COUNT) {
     errorMessage.value = trans.value.themeConfigInvalidCount
-    return
-  }
-
-  if (!localStorage.getItem(STORAGE.JWT_TOKEN)) {
-    errorMessage.value = trans.value.themeConfigLoginRequired
     return
   }
 

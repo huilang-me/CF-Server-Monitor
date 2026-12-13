@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict'
+import path from 'node:path'
 import test from 'node:test'
+import { fileURLToPath } from 'node:url'
 
 import { createServer } from 'vite'
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
 class FakeWebSocket {
   static instances = []
@@ -36,7 +40,14 @@ class FakeWebSocket {
 test('frontend WebSocket closes at its lifetime limit without reconnecting', async () => {
   const vite = await createServer({
     appType: 'custom',
+    configFile: false,
+    mode: 'test',
     logLevel: 'silent',
+    resolve: {
+      alias: {
+        '@': path.resolve(__dirname, '../src/frontend')
+      }
+    },
     server: { middlewareMode: true }
   })
   const { createLiveSocket, normalizeLiveSocketTimeoutMinutes } = await vite.ssrLoadModule('/src/frontend/utils/api.js')

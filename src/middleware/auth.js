@@ -6,7 +6,9 @@ export const AUTH_COOKIE_NAME = 'cfsm_auth';
 // 与登录态同步出现的标记 cookie，供 Cloudflare 安全规则放行已登录用户使用。
 // 注意：它是全员共享的静态值，只能当作降噪标记，不能当作访问凭证。
 export const UA_COOKIE_NAME = 'cfsm_ua';
-export const AUTH_COOKIE_MAX_AGE = 604800;
+export const AUTH_COOKIE_MAX_AGE = 7776000;
+export const AUTH_RENEWAL_THRESHOLD_SECONDS = 3888000;
+export const REFRESHED_TOKEN_HEADER = 'X-Refreshed-Token';
 const TOKEN_QUERY_KEYS = ['token', 'auth_token', 'ws_token'];
 
 async function generateKeyFromSecret(secret) {
@@ -69,11 +71,14 @@ async function verifyJwt(token, secret) {
 }
 
 function getJwtSecret(env, sys) {
+  if (isValidJwtSecret(env?.JWT_SECRET)) {
+    return env.JWT_SECRET;
+  }
   if (isValidJwtSecret(sys?.jwt_secret)) {
     return sys.jwt_secret;
   }
 
-  const fallback = env.API_SECRET || 'default_jwt_secret_for_server_monitor';
+  const fallback = env?.API_SECRET || 'default_jwt_secret_for_server_monitor';
   return fallback.padEnd(32, 'x').substring(0, 64);
 }
 
@@ -98,37 +103,94 @@ function extractBearerToken(request) {
   return parts[0] === 'Bearer' && parts[1] ? parts[1] : '';
 }
 
-async function verifyToken(token, env, sys) {
-  if (!token) return false;
+async function verifyTokenPayload(token, env, sys) {
+  if (!token) return null;
   const secret = getJwtSecret(env, sys);
+  if (!secret) return null;
 
   try {
-    const payload = await verifyJwt(token, secret);
-    return payload !== null;
+    return await verifyJwt(token, secret);
   } catch (e) {
     console.error('Auth check error:', e);
-    return false;
+    return null;
   }
 }
 
+async function verifyToken(token, env, sys) {
+  return (await verifyTokenPayload(token, env, sys)) !== null;
+}
+
 export async function generateToken(env, sys) {
+  const nowSeconds = Math.floor(Date.now() / 1000);
   const payload = {
     sub: 'admin',
-    iat: Math.floor(Date.now() / 1000),
-    exp: Math.floor(Date.now() / 1000) + 604800
+    iat: nowSeconds,
+    exp: nowSeconds + AUTH_COOKIE_MAX_AGE
   };
 
   const secret = getJwtSecret(env, sys);
   return signJwt(payload, secret);
 }
 
+// 统一校验 Bearer 与 HttpOnly Cookie；仅当原 Token 完全合法且剩余有效期不足 45 天时触发滑动续期。
+export async function authenticateRequest(request, env, sys) {
+  const nowSeconds = Math.floor(Date.now() / 1000);
+  for (const token of [extractBearerToken(request), getCookieValue(request, AUTH_COOKIE_NAME)]) {
+    const payload = await verifyTokenPayload(token, env, sys);
+    if (!payload) continue;
+
+    let refreshedToken = '';
+    if (typeof payload.exp === 'number' && (payload.exp - nowSeconds) < AUTH_RENEWAL_THRESHOLD_SECONDS) {
+      refreshedToken = await generateToken(env, sys);
+    }
+    return {
+      authenticated: true,
+      token,
+      payload,
+      refreshedToken
+    };
+  }
+
+  return {
+    authenticated: false,
+    token: '',
+    payload: null,
+    refreshedToken: ''
+  };
+}
+
+export function applyAuthRefreshHeaders(response, request, authResult, sys = null, options = {}) {
+  const shouldRefresh = Boolean(authResult?.authenticated && authResult?.refreshedToken);
+  const noStore = Boolean(options?.noStore);
+  if (!shouldRefresh && !noStore) {
+    return response;
+  }
+
+  const headers = new Headers(response.headers);
+  if (noStore) {
+    headers.set('Cache-Control', 'no-store');
+  }
+  if (shouldRefresh) {
+    headers.append('Set-Cookie', buildAuthCookie(request, authResult.refreshedToken));
+    const uaCookie = buildUaCookie(request, sys?.ua);
+    if (uaCookie) {
+      headers.append('Set-Cookie', uaCookie);
+    }
+    headers.set(REFRESHED_TOKEN_HEADER, authResult.refreshedToken);
+  }
+
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers
+  });
+}
+
 // Return the credential that actually authenticated the request so sensitive
 // multi-step operations can bind to the same session across Cookie/Bearer use.
 export async function getAuthenticatedToken(request, env, sys) {
-  for (const token of [extractBearerToken(request), getCookieValue(request, AUTH_COOKIE_NAME)]) {
-    if (await verifyToken(token, env, sys)) return token;
-  }
-  return '';
+  const auth = await authenticateRequest(request, env, sys);
+  return auth.authenticated ? auth.token : '';
 }
 
 export async function checkAuth(request, env, sys) {

@@ -1,4 +1,4 @@
-import { buildAuthCookie, buildClearAuthCookie, buildUaCookie, buildClearUaCookie, checkAuth, simpleAuthResponse, validateCredentials, generateToken, hasAppPasswordAccess } from '../middleware/auth.js';
+import { applyAuthRefreshHeaders, authenticateRequest, buildAuthCookie, buildClearAuthCookie, buildUaCookie, buildClearUaCookie, getAuthenticatedToken, simpleAuthResponse, validateCredentials, generateToken, hasAppPasswordAccess } from '../middleware/auth.js';
 import { getLatestMetricsForAllServers } from '../database/schema.js';
 import { getAllServers, clearServersListCache } from '../utils/cache.js';
 import { clearAppearanceSettingsCache, isValidThemeOptions, isWssReportConfigured, isWssReportEnabled, normalizeBooleanSetting, normalizeDefaultLanguage, normalizeDisplayMode, normalizeExpireNotificationTime, normalizeExpireReminder, normalizeFrontendWsTimeoutMinutes, normalizeLongHistoryPoints, normalizeNotificationLanguage, normalizeNotificationTemplate, normalizeNotificationTimezone, normalizeNotificationWebhookBody, normalizeNotificationWebhookFormat, normalizeNotificationWebhookHeaders, normalizeNotificationWebhookMethod, normalizePreferredTheme, normalizeResourceAlertRules, normalizeTgNotify, normalizeWssReportHours, saveSiteOptions, saveAppearanceOptions, saveThemeOptions, validateAppPassword, validateUserAgent, SITE_FIELDS, APPEARANCE_FIELDS, IMPORTABLE_SITE_FIELDS, IMPORTABLE_APPEARANCE_FIELDS, loadSiteSettings, loadAppearanceOptions } from '../utils/settings.js';
@@ -150,16 +150,10 @@ function normalizeNetworkInterfaceField(value) {
 }
 
 function hasAppearanceInput(settings) {
-  if (settings.appearance_options !== undefined) return true;
+  if (settings.appearance_options !== undefined || settings.theme_options !== undefined) return true;
   return APPEARANCE_FIELDS
     .filter(field => field !== 'theme_options')
     .some(field => settings[field] !== undefined);
-}
-
-function extractBearerToken(request) {
-  const authHeader = request.headers.get('Authorization') || '';
-  const parts = authHeader.trim().split(/\s+/);
-  return parts[0] === 'Bearer' && parts[1] ? parts[1] : '';
 }
 
 function buildThemePreviewUrl(request, themeUrl) {
@@ -581,7 +575,7 @@ async function handleGetSettingsAction({ env, sys, loadFullSettings }) {
   });
 }
 
-async function handleStartThemePreviewAction({ request, data }) {
+async function handleStartThemePreviewAction({ request, env, sys, data, auth }) {
   const normalizedThemeUrl = normalizeThemeUrl(data.theme_url);
   if (!normalizedThemeUrl) {
     return createBadRequestResponse('invalidThemeUrl');
@@ -590,7 +584,7 @@ async function handleStartThemePreviewAction({ request, data }) {
     return createBadRequestResponse('invalidThemeUrl');
   }
 
-  const token = extractBearerToken(request);
+  const token = auth?.refreshedToken || auth?.token || await getAuthenticatedToken(request, env, sys);
   if (!token) {
     return simpleAuthResponse();
   }
@@ -863,16 +857,27 @@ export async function handleAdminAPI(request, env, sys, loadFullSettings = null,
 
     const publicActionHandler = PUBLIC_ADMIN_ACTION_HANDLERS[data.action];
     if (publicActionHandler) {
-      return publicActionHandler({ request, env, sys, data, loadFullSettings, ctx });
+      const response = await publicActionHandler({ request, env, sys, data, loadFullSettings, ctx });
+      return applyAuthRefreshHeaders(response, request, null, sys, { noStore: true });
     }
 
-    if (!await checkAuth(request, env, sys)) {
-      return simpleAuthResponse();
+    const auth = await authenticateRequest(request, env, sys);
+    if (!auth.authenticated) {
+      return applyAuthRefreshHeaders(simpleAuthResponse(), request, auth, sys, { noStore: true });
     }
 
+    const response = await dispatchAuthenticatedAdminAction({ request, env, sys, data, loadFullSettings, ctx, auth });
+    return applyAuthRefreshHeaders(response, request, auth, sys, { noStore: true });
+  } catch (e) {
+    console.error('Admin API 错误:', e);
+    return applyAuthRefreshHeaders(createErrorResponse(e), request, null, sys, { noStore: true });
+  }
+}
+
+async function dispatchAuthenticatedAdminAction({ request, env, sys, data, loadFullSettings = null, ctx = null, auth = null }) {
     const authenticatedActionHandler = AUTHENTICATED_ADMIN_ACTION_HANDLERS[data.action];
     if (authenticatedActionHandler) {
-      return authenticatedActionHandler({ request, env, sys, data, loadFullSettings, ctx });
+      return authenticatedActionHandler({ request, env, sys, data, loadFullSettings, ctx, auth });
     }
 
     if (data.action === 'save_settings') {
@@ -971,7 +976,9 @@ export async function handleAdminAPI(request, env, sys, loadFullSettings = null,
       if (shouldSaveAppearanceOptions) {
         const nestedAppearanceOptions = settings.appearance_options || {};
         for (const field of APPEARANCE_FIELDS) {
-          const value = field === 'theme_options' ? nestedAppearanceOptions.theme_options : settings[field];
+          const value = field === 'theme_options'
+            ? (nestedAppearanceOptions.theme_options !== undefined ? nestedAppearanceOptions.theme_options : settings.theme_options)
+            : settings[field];
           if (value !== undefined) {
             // CSP 字段格式校验：只允许 https:// 开头的域名，逗号分隔
             if (field === 'csp_static' || field === 'csp_api') {
@@ -992,10 +999,8 @@ export async function handleAdminAPI(request, env, sys, loadFullSettings = null,
             }
           }
         }
-        await env.DB.prepare(
-          'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value'
-        ).bind('appearance_options', JSON.stringify(appearanceOptions)).run();
-        clearAppearanceSettingsCache();
+        const savedAppearanceOptions = await saveAppearanceOptions(env.DB, appearanceOptions);
+        Object.assign(appearanceOptions, savedAppearanceOptions);
       }
 
       const siteOptions = {};
@@ -1445,9 +1450,4 @@ export async function handleAdminAPI(request, env, sys, loadFullSettings = null,
     }
     
     return createBadRequestResponse('unknownAction');
-    
-  } catch (e) {
-    console.error('Admin API 错误:', e);
-    return createErrorResponse(e);
-  }
 }
