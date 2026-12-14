@@ -22,7 +22,7 @@
       <div class="three-net-column" aria-label="Loss">
         <div class="three-net-row" v-for="row in threeNetDetails" :key="'loss-' + row.key">
           <div class="three-net-head three-net-head-loss">
-            <strong class="three-net-value" :style="{ color: getLossColor(row.averageLoss) }">{{ formatLossValue(row.averageLoss, row.latestPing) }}</strong>
+            <strong class="three-net-value" :style="{ color: getLossColor(row.averageLoss) }">{{ formatLossValue(row.averageLoss) }}</strong>
           </div>
           <div class="three-net-buckets">
             <span

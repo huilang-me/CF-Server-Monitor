@@ -324,7 +324,7 @@ export function useServerCardData(props) {
     return trans.value.timeout
   }
 
-  const formatLossValue = (value, ping = null) => {
+  const formatLossValue = (value) => {
     const normalized = normalizeProbeMetricValue(value)
     if (typeof normalized === 'number' && Number.isFinite(normalized)) return formatPercentValue(normalized)
     if (isMissingProbeMetric(value) || isPingDisabled(value)) return noSampleText.value
@@ -343,15 +343,13 @@ export function useServerCardData(props) {
     return timeText ? `${timeText} · ${summary}` : summary
   }
 
-  const formatPingBucketSummary = (hasPing, ping, loss, offline) => {
-    if (offline) return trans.value.offline
+  const formatPingBucketSummary = (hasPing, ping, loss) => {
     if (hasPing) return `${trimFixed(ping, 1)} ms`
     if (hasPositiveLoss(loss)) return trans.value.timeout
     return noSampleText.value
   }
 
-  const formatLossBucketSummary = (hasLoss, loss, offline) => {
-    if (offline) return trans.value.offline
+  const formatLossBucketSummary = (hasLoss, loss) => {
     if (hasLoss) return `${trimFixed(loss, 1)}%`
     return noSampleText.value
   }
@@ -429,8 +427,8 @@ export function useServerCardData(props) {
       const timestamp = pingPoint?.ts ?? lossPoint?.ts ?? null
       const hasPing = typeof ping === 'number' && Number.isFinite(ping) && ping >= 0
       const hasLoss = typeof loss === 'number' && Number.isFinite(loss)
-      const pingSummary = formatPingBucketSummary(hasPing, ping, loss, false)
-      const lossSummary = formatLossBucketSummary(hasLoss, loss, false)
+      const pingSummary = formatPingBucketSummary(hasPing, ping, loss)
+      const lossSummary = formatLossBucketSummary(hasLoss, loss)
       return {
         ping,
         loss,

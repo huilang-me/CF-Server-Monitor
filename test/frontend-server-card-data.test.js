@@ -48,17 +48,17 @@ test('server card distinguishes no samples from a failed probe', async () => {
     const noSample = makeCard({ ping_ct: null, loss_ct: null })
     assert.equal(noSample.threeNetDetails.value[0].latestPing, null)
     assert.equal(noSample.formatPingValue(null, null), 'No samples')
-    assert.equal(noSample.formatLossValue(null, null), 'No samples')
+    assert.equal(noSample.formatLossValue(null), 'No samples')
     assert.equal(noSample.getPingColor(null, null), 'rgba(255, 255, 255, 0.08)')
 
     const failedProbe = makeCard({ ping_ct: null, loss_ct: 100 })
     assert.equal(failedProbe.formatPingValue(null, 100), 'TIMEOUT')
-    assert.equal(failedProbe.formatLossValue(100, null), '100%')
+    assert.equal(failedProbe.formatLossValue(100), '100%')
     assert.equal(failedProbe.getPingColor(null, 100), 'var(--accent-red)')
 
     const zeroLoss = makeCard({ ping_ct: 42, loss_ct: 0 })
     assert.equal(zeroLoss.formatPingValue(42, 0), '42ms')
-    assert.equal(zeroLoss.formatLossValue(0, 42), '0%')
+    assert.equal(zeroLoss.formatLossValue(0), '0%')
     assert.equal(zeroLoss.getLossColor(0), 'var(--accent-green)')
 
     const emptyBucket = makeCard({
@@ -74,7 +74,7 @@ test('server card distinguishes no samples from a failed probe', async () => {
     for (const [lang, text] of [['zh', '无样本'], ['zh-TW', '無樣本'], ['ja', 'サンプルなし']]) {
       assert.equal(await setLanguage(lang), true)
       assert.equal(noSample.formatPingValue(null, null), text)
-      assert.equal(noSample.formatLossValue(null, null), text)
+      assert.equal(noSample.formatLossValue(null), text)
     }
     await setLanguage('en')
   } finally {
