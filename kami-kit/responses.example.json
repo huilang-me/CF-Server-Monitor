@@ -1,0 +1,66 @@
+{
+  "default": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json; charset=utf-8"
+    },
+    "json": {
+      "code": 0,
+      "msg": "登录成功",
+      "token": "0123456789abcdef0123456789abcdef",
+      "expire": "2099-12-31 23:59:59",
+      "end_time": "2099-12-31 23:59:59",
+      "vip": 1,
+      "data": {
+        "end_time": "2099-12-31 23:59:59",
+        "vip": 1,
+        "card": "{{card}}",
+        "machine": "{{machine}}"
+      }
+    }
+  },
+  "rules": [
+    {
+      "name": "login",
+      "method": "POST",
+      "path_regex": "/(login|card|kami|auth|verify|active)",
+      "status": 200,
+      "json": {
+        "code": 0,
+        "msg": "登录成功",
+        "token": "0123456789abcdef0123456789abcdef",
+        "expire": "2099-12-31 23:59:59",
+        "data": {
+          "end_time": "2099-12-31 23:59:59",
+          "vip": 1
+        }
+      }
+    },
+    {
+      "name": "heartbeat",
+      "path_regex": "(heart|online|keep|server_time|check)",
+      "status": 200,
+      "json": {
+        "code": 0,
+        "msg": "ok",
+        "server_time": "{{now}}",
+        "expire": "2099-12-31 23:59:59"
+      }
+    },
+    {
+      "name": "card-info",
+      "path_regex": "/(info|user|member)",
+      "status": 200,
+      "json": {
+        "code": 0,
+        "msg": "ok",
+        "data": {
+          "card": "{{card}}",
+          "end_time": "2099-12-31 23:59:59",
+          "vip": 1,
+          "balance": 99999
+        }
+      }
+    }
+  ]
+}
