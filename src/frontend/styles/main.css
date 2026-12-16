@@ -1620,9 +1620,11 @@ body::before {
 }
 
 .stat-bar-fill {
+    width: 100%;
     height: 100%;
     border-radius: 2px;
-    transition: width 0.18s ease;
+    transform-origin: left center;
+    transition: transform 0.18s ease;
 }
 
 .stat-value {

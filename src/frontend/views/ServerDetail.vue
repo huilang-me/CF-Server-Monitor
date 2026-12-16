@@ -406,7 +406,8 @@ import { fetchServerDetail, fetchAllHistory, fetchConfig, formatBytes, createLiv
 import { isAdminLoggedIn } from '../utils/http'
 import { getTrafficUsageBytes } from '../composables/useServerCardData'
 import { getPublicAssetUrl } from '../utils/config.js'
-import Chart from 'chart.js/auto'
+import { Chart, LineController, LineElement, PointElement, CategoryScale, LinearScale, Filler, Tooltip, Legend } from 'chart.js'
+Chart.register(LineController, LineElement, PointElement, CategoryScale, LinearScale, Filler, Tooltip, Legend)
 import { t, useTranslation } from '../utils/i18n'
 import { CHART, HISTORY } from '../utils/constants'
 import { formatDateTime, normalizeTimestamp as normalizeMetricTimestamp } from '../utils/time.js'
@@ -976,7 +977,7 @@ const CHART_DEFS = [
   { key: 'load', ref: () => loadChartRef.value, datasets: [ds(trans.value.load1m || '1 Min', '#00d4aa', { tension: 0.3 }), ds(trans.value.load5m || '5 Min', '#ffb870', { tension: 0.3 }), ds(trans.value.load15m || '15 Min', '#4da6ff', { tension: 0.3 })], legend: true }
 ]
 
-const syncProbeChartVisibility = () => {
+const syncProbeChartVisibility = (skipUpdate = false) => {
   for (const chartKey of ['ping', 'loss']) {
     const chart = charts[chartKey]
     if (!chart) continue
@@ -999,13 +1000,13 @@ const syncProbeChartVisibility = () => {
         }
       }
     }
-    chart.update('none')
+    if (!skipUpdate) chart.update('none')
   }
 }
 
 let lastGpuSignature = ''
 
-const rebuildGpuChartDatasets = () => {
+const rebuildGpuChartDatasets = (skipUpdate = false) => {
   const list = gpuInfoList.value
   const signature = list.map(g => String(g.id ?? '')).join(',')
   if (signature === lastGpuSignature) return
@@ -1026,7 +1027,7 @@ const rebuildGpuChartDatasets = () => {
       newDatasets.push(ds('GPU', '#ff7b72', { fill: true }))
     }
     chart.data.datasets = newDatasets
-    chart.update('none')
+    if (!skipUpdate) chart.update('none')
   }
 }
 
@@ -1286,7 +1287,7 @@ const getLastDatasetTimestamp = (data) => {
   return 0
 }
 
-const updateChartDataset = (chart, datasetIndex, dataPoints, yAccessor) => {
+const updateChartDataset = (chart, datasetIndex, dataPoints, yAccessor, skipUpdate = false) => {
   if (!chart) return
 
   const dataset = chart.data.datasets[datasetIndex]
@@ -1303,8 +1304,10 @@ const updateChartDataset = (chart, datasetIndex, dataPoints, yAccessor) => {
   }
 
   dataset.data = processedData
-  syncChartLabels(chart)
-  chart.update('none')
+  if (!skipUpdate) {
+    syncChartLabels(chart)
+    chart.update('none')
+  }
 }
 
 const percentAccessor = (usedField, totalField) => (d) => {
@@ -1318,7 +1321,7 @@ const fieldAccessor = (field, allowZero = false) => (d) => {
   return allowZero ? val : (val > 0 ? val : null)
 }
 
-const updateLoadChart = (chart, dataPoints) => {
+const updateLoadChart = (chart, dataPoints, skipUpdate = false) => {
   if (!chart) return
 
   let processedData = []
@@ -1344,18 +1347,20 @@ const updateLoadChart = (chart, dataPoints) => {
   chart.data.datasets[0].data = applyGapBreak(load1Data)
   chart.data.datasets[1].data = applyGapBreak(load5Data)
   chart.data.datasets[2].data = applyGapBreak(load15Data)
-  syncChartLabels(chart)
-  chart.update('none')
+  if (!skipUpdate) {
+    syncChartLabels(chart)
+    chart.update('none')
+  }
 }
 
-const clearDiskIoChart = () => {
+const clearDiskIoChart = (skipUpdate = false) => {
   const chart = charts.diskIo
   if (!chart) return
   for (const dataset of chart.data.datasets || []) {
     dataset.data = []
   }
   chart.data.labels = []
-  chart.update('none')
+  if (!skipUpdate) chart.update('none')
 }
 
 const loadAllHistory = async (hours) => {
@@ -1372,8 +1377,8 @@ const loadAllHistory = async (hours) => {
         const rowTime = new Date(row.timestamp).getTime()
         return Number.isFinite(rowTime) ? Math.max(latest, rowTime) : latest
       }, 0)
-      updateChartDataset(charts.cpu, 0, allData, fieldAccessor('cpu', true))
-      rebuildGpuChartDatasets()
+      updateChartDataset(charts.cpu, 0, allData, fieldAccessor('cpu', true), true)
+      rebuildGpuChartDatasets(true)
       for (const chartKey of GPU_DETAIL_CHART_KEYS) {
         const chart = charts[chartKey]
         if (!chart) continue
@@ -1381,47 +1386,47 @@ const loadAllHistory = async (hours) => {
           const dataset = chart.data.datasets[i]
           const gpuId = dataset.gpuId
           const accessor = gpuId ? gpuFieldAccessor(gpuId, chartKey) : () => null
-          updateChartDataset(chart, i, allData, accessor)
+          updateChartDataset(chart, i, allData, accessor, true)
         }
       }
-      updateChartDataset(charts.ram, 0, allData, percentAccessor('ram_used', 'ram_total'))
-      updateChartDataset(charts.ram, 1, allData, percentAccessor('swap_used', 'swap_total'))
-      updateChartDataset(charts.disk, 0, allData, percentAccessor('disk_used', 'disk_total'))
+      updateChartDataset(charts.ram, 0, allData, percentAccessor('ram_used', 'ram_total'), true)
+      updateChartDataset(charts.ram, 1, allData, percentAccessor('swap_used', 'swap_total'), true)
+      updateChartDataset(charts.disk, 0, allData, percentAccessor('disk_used', 'disk_total'), true)
       const diskIoRows = allData.filter(hasValidDiskIoPayload)
       if (diskIoRows.length > 0) {
         markDiskIoDataAvailable(diskIoRows[0])
         DISK_IO_FIELDS.forEach((field, index) => {
-          updateChartDataset(charts.diskIo, index, diskIoRows, diskIoAccessor(field))
+          updateChartDataset(charts.diskIo, index, diskIoRows, diskIoAccessor(field), true)
         })
       } else {
-        clearDiskIoChart()
+        clearDiskIoChart(true)
         hasDiskIoData.value = false
         if (hasValidDiskIoPayload(server.value) && server.value.last_updated) {
           appendDiskIoChart(server.value, new Date(server.value.last_updated).getTime())
         }
       }
-      updateChartDataset(charts.proc, 0, allData, fieldAccessor('processes'))
-      updateChartDataset(charts.net, 0, allData, fieldAccessor('net_in_speed', true))
-      updateChartDataset(charts.net, 1, allData, fieldAccessor('net_out_speed', true))
-      updateChartDataset(charts.conn, 0, allData, fieldAccessor('tcp_conn', true))
-      updateChartDataset(charts.conn, 1, allData, fieldAccessor('udp_conn', true))
-      updateChartDataset(charts.ping, 0, allData, fieldAccessor('ping_ct', true))
-      updateChartDataset(charts.ping, 1, allData, fieldAccessor('ping_cu', true))
-      updateChartDataset(charts.ping, 2, allData, fieldAccessor('ping_cm', true))
-      updateChartDataset(charts.ping, 3, allData, fieldAccessor('ping_bd', true))
-      updateChartDataset(charts.ping, 4, allData, fieldAccessor('ping_node_1', true))
-      updateChartDataset(charts.ping, 5, allData, fieldAccessor('ping_node_2', true))
-      updateChartDataset(charts.ping, 6, allData, fieldAccessor('ping_node_3', true))
-      updateChartDataset(charts.ping, 7, allData, fieldAccessor('ping_node_4', true))
-      updateChartDataset(charts.loss, 0, allData, fieldAccessor('loss_ct', true))
-      updateChartDataset(charts.loss, 1, allData, fieldAccessor('loss_cu', true))
-      updateChartDataset(charts.loss, 2, allData, fieldAccessor('loss_cm', true))
-      updateChartDataset(charts.loss, 3, allData, fieldAccessor('loss_bd', true))
-      updateChartDataset(charts.loss, 4, allData, fieldAccessor('loss_node_1', true))
-      updateChartDataset(charts.loss, 5, allData, fieldAccessor('loss_node_2', true))
-      updateChartDataset(charts.loss, 6, allData, fieldAccessor('loss_node_3', true))
-      updateChartDataset(charts.loss, 7, allData, fieldAccessor('loss_node_4', true))
-      updateLoadChart(charts.load, allData)
+      updateChartDataset(charts.proc, 0, allData, fieldAccessor('processes'), true)
+      updateChartDataset(charts.net, 0, allData, fieldAccessor('net_in_speed', true), true)
+      updateChartDataset(charts.net, 1, allData, fieldAccessor('net_out_speed', true), true)
+      updateChartDataset(charts.conn, 0, allData, fieldAccessor('tcp_conn', true), true)
+      updateChartDataset(charts.conn, 1, allData, fieldAccessor('udp_conn', true), true)
+      updateChartDataset(charts.ping, 0, allData, fieldAccessor('ping_ct', true), true)
+      updateChartDataset(charts.ping, 1, allData, fieldAccessor('ping_cu', true), true)
+      updateChartDataset(charts.ping, 2, allData, fieldAccessor('ping_cm', true), true)
+      updateChartDataset(charts.ping, 3, allData, fieldAccessor('ping_bd', true), true)
+      updateChartDataset(charts.ping, 4, allData, fieldAccessor('ping_node_1', true), true)
+      updateChartDataset(charts.ping, 5, allData, fieldAccessor('ping_node_2', true), true)
+      updateChartDataset(charts.ping, 6, allData, fieldAccessor('ping_node_3', true), true)
+      updateChartDataset(charts.ping, 7, allData, fieldAccessor('ping_node_4', true), true)
+      updateChartDataset(charts.loss, 0, allData, fieldAccessor('loss_ct', true), true)
+      updateChartDataset(charts.loss, 1, allData, fieldAccessor('loss_cu', true), true)
+      updateChartDataset(charts.loss, 2, allData, fieldAccessor('loss_cm', true), true)
+      updateChartDataset(charts.loss, 3, allData, fieldAccessor('loss_bd', true), true)
+      updateChartDataset(charts.loss, 4, allData, fieldAccessor('loss_node_1', true), true)
+      updateChartDataset(charts.loss, 5, allData, fieldAccessor('loss_node_2', true), true)
+      updateChartDataset(charts.loss, 6, allData, fieldAccessor('loss_node_3', true), true)
+      updateChartDataset(charts.loss, 7, allData, fieldAccessor('loss_node_4', true), true)
+      updateLoadChart(charts.load, allData, true)
 
       const avg = (arr, field, skipZero = true) => {
         const vals = arr.map(d => parseFloat(d[field])).filter(v => !isNaN(v) && (skipZero ? v !== 0 : true))
@@ -1443,9 +1448,10 @@ const loadAllHistory = async (hours) => {
       avgLossNode2.value = avg(allData, 'loss_node_2', false)
       avgLossNode3.value = avg(allData, 'loss_node_3', false)
       avgLossNode4.value = avg(allData, 'loss_node_4', false)
-      syncProbeChartVisibility()
+      syncProbeChartVisibility(true)
     }
 
+    // 所有 dataset 填充完成后由 updateAllChartTimeUnits 统一每图更新一次
     updateAllChartTimeUnits(hours)
     historyLoaded.value = true
 

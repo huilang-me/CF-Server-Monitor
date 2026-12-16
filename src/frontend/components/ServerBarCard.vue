@@ -36,7 +36,7 @@
         <span class="stat-key">CPU</span>
         <div class="stat-content stat-content-meter">
           <div class="stat-bar-container">
-            <div class="stat-bar-fill" :style="{ width: cpuPercent + '%', background: getUsageColor(cpuPercent) }"></div>
+            <div class="stat-bar-fill" :style="{ transform: 'scaleX(' + (cpuPercent / 100) + ')', background: getUsageColor(cpuPercent) }"></div>
           </div>
           <span class="stat-value">{{ cpuPercent.toFixed(2) }}%</span>
         </div>
@@ -45,7 +45,7 @@
         <span class="stat-key">RAM</span>
         <div class="stat-content stat-content-meter">
           <div class="stat-bar-container">
-            <div class="stat-bar-fill" :style="{ width: ramPercent + '%', background: getUsageColor(ramPercent) }"></div>
+            <div class="stat-bar-fill" :style="{ transform: 'scaleX(' + (ramPercent / 100) + ')', background: getUsageColor(ramPercent) }"></div>
           </div>
           <span class="stat-value">{{ ramPercent.toFixed(2) }}%</span>
         </div>
@@ -54,7 +54,7 @@
         <span class="stat-key">DISK</span>
         <div class="stat-content stat-content-meter">
           <div class="stat-bar-container">
-            <div class="stat-bar-fill" :style="{ width: diskPercent + '%', background: getUsageColor(diskPercent) }"></div>
+            <div class="stat-bar-fill" :style="{ transform: 'scaleX(' + (diskPercent / 100) + ')', background: getUsageColor(diskPercent) }"></div>
           </div>
           <span class="stat-value">{{ diskPercent.toFixed(2) }}%</span>
         </div>
@@ -64,7 +64,7 @@
         <div class="stat-content stat-content-meter">
           <template v-if="server.traffic_limit">
             <div class="stat-bar-container">
-              <div class="stat-bar-fill" :style="{ width: Math.min(100, trafficUsagePercent) + '%', background: getUsageColor(trafficUsagePercent) }"></div>
+              <div class="stat-bar-fill" :style="{ transform: 'scaleX(' + (Math.max(0, Math.min(100, trafficUsagePercent)) / 100) + ')', background: getUsageColor(trafficUsagePercent) }"></div>
             </div>
             <span class="stat-value">{{ trafficUsagePercentText }}%</span>
           </template>

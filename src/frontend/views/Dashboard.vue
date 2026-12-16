@@ -237,7 +237,7 @@
               <td>
                 <div class="table-stat">
                   <div class="stat-bar-container stat-bar-small table-usage-bar">
-                  <div class="stat-bar-fill" :style="{ width: (parseFloat(server.cpu) || 0) + '%', background: getUsageColor(parseFloat(server.cpu) || 0) }"></div>
+                  <div class="stat-bar-fill" :style="{ transform: 'scaleX(' + (Math.max(0, Math.min(100, parseFloat(server.cpu) || 0)) / 100) + ')', background: getUsageColor(parseFloat(server.cpu) || 0) }"></div>
                 </div>
                   <span>{{ (parseFloat(server.cpu) || 0).toFixed(1) }}%</span>
                 </div>
@@ -245,7 +245,7 @@
               <td>
                 <div class="table-stat">
                   <div class="stat-bar-container table-usage-bar">
-                    <div class="stat-bar-fill" :style="{ width: (server.ram_total > 0 ? ((server.ram_used / server.ram_total) * 100).toFixed(2) : 0) + '%', background: getUsageColor(server.ram_total > 0 ? ((server.ram_used / server.ram_total) * 100) : 0) }"></div>
+                    <div class="stat-bar-fill" :style="{ transform: 'scaleX(' + (Math.max(0, Math.min(100, server.ram_total > 0 ? ((server.ram_used / server.ram_total) * 100) : 0)) / 100) + ')', background: getUsageColor(server.ram_total > 0 ? ((server.ram_used / server.ram_total) * 100) : 0) }"></div>
                   </div>
                   <span>{{ server.ram_total > 0 ? ((server.ram_used / server.ram_total) * 100).toFixed(2) : '0.00' }}%</span>
                 </div>
@@ -253,7 +253,7 @@
               <td>
                 <div class="table-stat">
                   <div class="stat-bar-container table-usage-bar">
-                    <div class="stat-bar-fill" :style="{ width: (server.disk_total > 0 ? ((server.disk_used / server.disk_total) * 100).toFixed(2) : 0) + '%', background: getUsageColor(server.disk_total > 0 ? ((server.disk_used / server.disk_total) * 100) : 0) }"></div>
+                    <div class="stat-bar-fill" :style="{ transform: 'scaleX(' + (Math.max(0, Math.min(100, server.disk_total > 0 ? ((server.disk_used / server.disk_total) * 100) : 0)) / 100) + ')', background: getUsageColor(server.disk_total > 0 ? ((server.disk_used / server.disk_total) * 100) : 0) }"></div>
                   </div>
                   <span>{{ server.disk_total > 0 ? ((server.disk_used / server.disk_total) * 100).toFixed(2) : '0.00' }}%</span>
                 </div>
@@ -261,7 +261,7 @@
               <td v-if="sysConfig.show_tf && server.traffic_limit">
                 <div class="table-stat">
                     <div class="stat-bar-container stat-bar-small table-usage-bar">
-                    <div class="stat-bar-fill" :style="{ width: Math.min(100, calcTrafficUsagePercent(server)) + '%', background: getUsageColor(calcTrafficUsagePercent(server)) }"></div>
+                    <div class="stat-bar-fill" :style="{ transform: 'scaleX(' + (Math.max(0, Math.min(100, calcTrafficUsagePercent(server))) / 100) + ')', background: getUsageColor(calcTrafficUsagePercent(server)) }"></div>
                   </div>
                   <span>{{ calcTrafficUsagePercent(server).toFixed(1) }}%</span>
                 </div>
@@ -750,25 +750,34 @@ const getServerDisplayTimestamp = (server) => {
   return normalizeMetricTimestamp(server?.display_timestamp, null)
 }
 
-const withDisplayTiming = (server, displayTs = null, currentTs = Date.now()) => {
+const resolveDisplayTimingFields = (server, displayTs = null, currentTs = Date.now()) => {
   const reportTs = getServerReportTimestamp(server, null)
   const sampleTs = getServerSampleTimestamp(server) || displayTs || reportTs
   const ownTs = normalizeMetricTimestamp(displayTs, getServerDisplayTimestamp(server) || sampleTs || reportTs)
-  const timed = {
-    ...server,
+  const fields = {
     current_timestamp: currentTs
   }
   if (reportTs) {
-    timed.report_timestamp = reportTs
-    timed.last_updated = reportTs
+    fields.report_timestamp = reportTs
+    fields.last_updated = reportTs
   }
-  if (!sampleTs || !ownTs) return timed
-  return {
-    ...timed,
-    sample_timestamp: sampleTs,
-    display_timestamp: ownTs,
-    sample_lag_seconds: Math.max(0, Math.floor((ownTs - sampleTs) / 1000))
+  if (sampleTs && ownTs) {
+    fields.sample_timestamp = sampleTs
+    fields.display_timestamp = ownTs
+    fields.sample_lag_seconds = Math.max(0, Math.floor((ownTs - sampleTs) / 1000))
   }
+  return fields
+}
+
+const withDisplayTiming = (server, displayTs = null, currentTs = Date.now()) => ({
+  ...server,
+  ...resolveDisplayTimingFields(server, displayTs, currentTs)
+})
+
+// 每秒 tick 只原地更新计时字段，避免替换整个 server 对象导致所有卡片重算三网详情。
+const applyDisplayTimingInPlace = (server, displayTs = null, currentTs = Date.now()) => {
+  Object.assign(server, resolveDisplayTimingFields(server, displayTs, currentTs))
+  return server
 }
 
 const toLiveSample = (serverId, data, timestamp, reportTs) => {
@@ -905,14 +914,14 @@ const applyPlaybackSamples = () => {
 
 const advanceServerClocks = () => {
   const currentTs = now.value
-  servers.value = servers.value.map(server => {
+  for (const server of servers.value) {
     const reportTs = getServerReportTimestamp(server, null)
     const isOnline = reportTs && (currentTs - reportTs) < TIME.ONLINE_THRESHOLD_MS
     const currentDisplayTs = getServerDisplayTimestamp(server) || getServerSampleTimestamp(server) || reportTs
     const elapsedMs = getPlaybackElapsedMs(currentTs, server.current_timestamp, PLAYBACK_TICK_MS)
     const nextDisplayTs = isOnline && currentDisplayTs ? currentDisplayTs + elapsedMs : currentDisplayTs
-    return withDisplayTiming(server, nextDisplayTs, currentTs)
-  })
+    applyDisplayTimingInPlace(server, nextDisplayTs, currentTs)
+  }
   applyPlaybackSamples()
 }
 

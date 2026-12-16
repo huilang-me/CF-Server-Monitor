@@ -384,11 +384,16 @@ function parseDashboardLatencySample(row) {
   }
 }
 
-function normalizeDashboardLatencyWindow(sampleRows, { queryStart, intervalMs, points }) {
+function normalizeDashboardLatencyWindow(sampleRows, { queryStart, intervalMs, points, minTimestamp = 0 }) {
   const rows = Array.from({ length: points }, (_, index) => {
     const bucketTimestamp = queryStart + index * intervalMs;
     const sample = parseDashboardLatencySample(sampleRows?.[index]);
     if (!sample || typeof sample !== 'object') {
+      return { timestamp: bucketTimestamp };
+    }
+    // 分区号可能被新服务器复用：丢弃新服务器创建时间之前的历史行，避免串号。
+    const sampleTimestamp = Number(sample.timestamp);
+    if (minTimestamp > 0 && Number.isFinite(sampleTimestamp) && sampleTimestamp < minTimestamp) {
       return { timestamp: bucketTimestamp };
     }
 
@@ -459,8 +464,8 @@ export async function getDashboardLatencyHistory(db, servers, options = {}) {
   }
 
   // 结果落盘只有这两个出口：窗口 + 缓存，避免同样的样板散落在四条路径上
-  const applyWindow = (serverId, rows) => {
-    const window = normalizeDashboardLatencyWindow(rows, { queryStart, intervalMs, points });
+  const applyWindow = (serverId, rows, minTimestamp = 0) => {
+    const window = normalizeDashboardLatencyWindow(rows, { queryStart, intervalMs, points, minTimestamp });
     result.set(serverId, window);
     if (useCache) {
       dashboardLatencyHistoryCache.set(serverId, { cachedAt: now, window });
@@ -497,7 +502,7 @@ export async function getDashboardLatencyHistory(db, servers, options = {}) {
         tableBoundary: thisSunday.getTime(),
         sampleOrder: 'DESC'
       });
-      items.push({ serverId, sparseQuery });
+      items.push({ serverId, sparseQuery, minTimestamp: historyInfo.startTimestamp });
     } catch (e) {
       debug('[DashboardLatency] query failed:', serverId, e?.message || e);
       applyEmpty(serverId);
@@ -519,7 +524,7 @@ export async function getDashboardLatencyHistory(db, servers, options = {}) {
       await Promise.all(chunk.map(async item => {
         try {
           const rawResult = await db.prepare(item.sparseQuery.sql).bind(...item.sparseQuery.bindValues).all();
-          applyWindow(item.serverId, rawResult.results);
+          applyWindow(item.serverId, rawResult.results, item.minTimestamp);
         } catch (e) {
           debug('[DashboardLatency] query failed:', item.serverId, e?.message || e);
           applyEmpty(item.serverId);
@@ -537,7 +542,7 @@ export async function getDashboardLatencyHistory(db, servers, options = {}) {
           applyEmpty(serverId);
           continue;
         }
-        applyWindow(serverId, rows);
+        applyWindow(serverId, rows, chunk[index].minTimestamp);
       } catch (e) {
         debug('[DashboardLatency] apply batch result failed:', serverId, e?.message || e);
         applyEmpty(serverId);

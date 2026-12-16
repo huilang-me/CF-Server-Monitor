@@ -1864,7 +1864,13 @@ UUID 缺失或格式非法时返回 `400 { "error": "invalidServerId", "code": 4
 
 - Method：`GET`
 - Path：`/__do/health`
-- Headers：无需鉴权
+- Headers：需要管理员鉴权（登录 Cookie 或 `Authorization: Bearer <TOKEN>`）
+
+**Response 401**
+
+```json
+{ "error": "Unauthorized", "code": 401 }
+```
 
 **Response 200**
 
@@ -2237,7 +2243,8 @@ curl -X POST https://status.example.com/updateDatabase \
 ### 8.14 健康检查
 
 ```bash
-curl https://status.example.com/__do/health
+curl https://status.example.com/__do/health \
+  -H "Authorization: Bearer $TOKEN"
 ```
 
 ### 8.15 WebSocket（使用 wscat / websocat）
