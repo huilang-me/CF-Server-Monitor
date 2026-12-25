@@ -932,8 +932,7 @@ const props = defineProps({
 const emit = defineEmits([
   'toggle-password', 'toggle-admin-password-change',
   'save-settings', 'upload-bg', 'upload-bg-mobile', 'upload-favicon',
-  'send-test-notification', 'query-d1-usage',
-  'alert-message'
+  'send-test-notification', 'query-d1-usage'
 ])
 
 const isLocalHostname = (value) => {

@@ -4459,6 +4459,15 @@ body.server-row-drag-active * {
     display: none;
 }
 
+#loading.admin-startup {
+    background: #111;
+    animation: none;
+}
+body.light #loading.admin-startup { background: #fbfbfb; }
+#loading.admin-startup .loading-spinner,
+#loading.admin-startup .loading-spinner + .loading-text { display: none; }
+#loading.admin-startup .loading-text { animation: none; font-family: system-ui, sans-serif; }
+
 .loading-content {
     text-align: center;
 }

@@ -35,10 +35,7 @@
 
     <div v-else class="admin-shell" id="admin-content">
       <div v-if="adminSiteLoading" class="admin-loading-overlay">
-        <div class="loading-content">
-          <div class="loading-spinner"></div>
-          <div class="loading-text">{{ trans.switchingSite }}</div>
-        </div>
+        <div class="loading-text" role="status">{{ trans.switchingSite }}</div>
       </div>
 
       <nav class="admin-nav" :aria-label="trans.adminPanel">
@@ -125,7 +122,6 @@
           @upload-favicon="uploadFavicon"
           @send-test-notification="sendTestNotification"
           @query-d1-usage="queryD1Usage"
-          @alert-message="alertMessage = $event"
         />
 
         <DatabasePanel
@@ -144,7 +140,7 @@
           :settings="settings"
           @theme-applied="settings.theme_url = $event"
           @theme-options-applied="handleThemeOptionsApplied"
-          @alert-message="alertMessage = $event"
+          @alert-message="notify"
         />
 
         <DonationPanel
@@ -187,7 +183,7 @@
 
           <div class="danger-box mb-4">
             <div class="flex-center-gap-sm mb-2">
-              <span class="danger-icon text-xl">⚠️</span>
+              <AdminIcon name="offline" class="text-red" :size="20" />
               <span class="danger-label">{{ trans.autoUpdateRiskTitle }}</span>
             </div>
             <p class="text-secondary text-sm line-height-1-6">
@@ -294,13 +290,13 @@
       <div id="dbModal" class="modal-overlay" :class="{ active: showDbModal }">
         <div class="modal-dialog">
           <div class="modal-header">
-            <div class="modal-title">$ {{ dbOperation === 'clearHistory' ? 'CLEAR HISTORY' : 'ALTER DATABASE' }}</div>
+            <div class="modal-title">{{ dbOperation === 'clearHistory' ? trans.clearHistory : trans.upgradeDatabase }}</div>
             <button class="modal-close" @click="closeDbModal" :disabled="dbLoading">✕</button>
           </div>
 
           <div v-if="dbOperation === 'clearHistory'" class="mb-4">
             <div class="flex-center-gap-sm mb-3">
-              <span class="danger-icon text-xl">⚠️</span>
+              <AdminIcon name="offline" class="text-red" :size="20" />
               <span class="danger-label">{{ trans.dangerOperation }}</span>
             </div>
             <p class="text-secondary text-sm line-height-1-6">
@@ -309,10 +305,6 @@
           </div>
 
           <div v-if="dbOperation === 'upgrade'" class="mb-4">
-            <div class="flex-center-gap-sm mb-3">
-              <span class="warning-icon text-xl">ℹ️</span>
-              <span style="color: var(--accent-yellow); font-weight: 600;">{{ trans.upgradeDatabase }}</span>
-            </div>
             <p class="text-secondary text-sm line-height-1-6">
               {{ trans.upgradeDesc }}
             </p>
@@ -321,7 +313,7 @@
           <div v-if="dbResult" :class="dbResult.success ? 'warning-box' : 'danger-box'" class="mb-4">
             <div class="flex-center-gap-sm">
               <span :style="{ color: dbResult.success ? 'var(--accent-green)' : 'var(--accent-red)', fontWeight: '600' }">
-                {{ dbResult.success ? '✅' : '❌' }} {{ getMessage(dbResult.message) || (dbResult.success ? trans.operationSuccess : trans.operationFailed) }}
+                <AdminIcon :name="dbResult.success ? 'online' : 'offline'" /> {{ getMessage(dbResult.message) || (dbResult.success ? trans.operationSuccess : trans.operationFailed) }}
               </span>
             </div>
             <div v-if="dbResult.error" class="text-red mt-2">
@@ -346,7 +338,7 @@
       <div v-if="d1UsageResult" id="d1UsageModal" class="modal-overlay active">
         <div class="modal-dialog">
           <div class="modal-header">
-            <div class="modal-title">$ D1, Workers & Durable Objects quota --utc</div>
+            <div class="modal-title">{{ trans.queryD1Quota }} (UTC)</div>
             <button class="modal-close" @click="d1UsageResult = null">✕</button>
           </div>
 
@@ -502,73 +494,11 @@
         </div>
       </div>
 
-      <div v-if="validationError" id="validationErrorModal" class="modal-overlay active">
-        <div class="modal-dialog">
-          <div class="modal-header">
-            <div class="modal-title">$ {{ trans.validationError }}</div>
-            <button class="modal-close" @click="validationError = null">✕</button>
-          </div>
-
-          <div class="danger-box mb-4">
-            <div class="flex-center-gap-sm">
-              <span class="danger-icon text-xl">⚠️</span>
-              <span class="danger-label">{{ validationError }}</span>
-            </div>
-          </div>
-
-          <div class="modal-footer flex-justify-between">
-            <div></div>
-            <button @click="validationError = null" class="btn">{{ trans.close }}</button>
-          </div>
-        </div>
+      <div v-if="notice" class="admin-notice" :role="notice.success ? 'status' : 'alert'">
+        <AdminIcon :name="notice.success ? 'online' : 'offline'" :size="20" />
+        <span>{{ notice.message }}</span>
+        <button type="button" :aria-label="trans.close" @click="notice = null"><AdminIcon name="close" /></button>
       </div>
-
-      <div v-if="saveResult" class="modal-overlay active">
-        <div class="modal-dialog">
-          <div class="modal-header">
-            <div class="modal-title">$ save --result</div>
-            <button class="modal-close" @click="saveResult = null">✕</button>
-          </div>
-
-          <div v-if="saveResult.success" class="success-box mb-4">
-            <div class="flex-center-gap-sm">
-              <span style="color: var(--accent-green); font-weight: 600;">
-                ✅ {{ saveResult.message || trans.saveSuccess }}
-              </span>
-            </div>
-          </div>
-
-          <div v-else class="danger-box mb-4">
-            <div class="flex-center-gap-sm">
-              <span class="danger-label">❌ {{ saveResult.error }}</span>
-            </div>
-          </div>
-
-          <div class="modal-footer flex-justify-between">
-            <div></div>
-            <button @click="saveResult = null" class="btn">{{ trans.close }}</button>
-          </div>
-        </div>
-      </div>
-
-      <div v-if="alertMessage" class="modal-overlay active">
-        <div class="modal-dialog">
-          <div class="modal-header">
-            <div class="modal-title">$ alert</div>
-            <button class="modal-close" @click="alertMessage = null">✕</button>
-          </div>
-
-          <div class="mb-4">
-            <p class="text-secondary text-sm">{{ alertMessage }}</p>
-          </div>
-
-          <div class="modal-footer flex-justify-between">
-            <div></div>
-            <button @click="alertMessage = null" class="btn">{{ trans.close }}</button>
-          </div>
-        </div>
-      </div>
-
     </div>
   </div>
 </template>
@@ -944,7 +874,10 @@ const metrics = [
 ]
 const activeTab = ref('servers')
 const showAddServer = ref(false)
-watch(activeTab, () => window.scrollTo(0, 0))
+watch(activeTab, () => {
+  notice.value = null
+  window.scrollTo(0, 0)
+})
 const servers = ref([])
 const selectedServers = ref([])
 const stats = ref({ total: '-', online: 0, offline: 0, avg_cpu: 0 })
@@ -1171,14 +1104,21 @@ const dbLoading = ref(false)
 const dbResult = ref(null)
 const d1UsageLoading = ref(false)
 const d1UsageResult = ref(null)
-const validationError = ref(null)
-const alertMessage = ref(null)
 const showAutoUpdateWarning = ref(false)
 const autoUpdatePendingEnable = ref(false)
 
 const testNotificationLoading = ref(false)
 
-const saveResult = ref(null)
+const notice = ref(null)
+const notify = (message, success = false) => {
+  notice.value = { message: message || trans.value.operationFailed, success }
+}
+
+watch(notice, (current, _, onCleanup) => {
+  if (!current?.success) return
+  const timer = setTimeout(() => { notice.value = null }, 4000)
+  onCleanup(() => clearTimeout(timer))
+})
 
 const settingsPanelRef = ref(null)
 
@@ -1265,7 +1205,7 @@ const copyServerNote = async (server) => {
   try {
     const copied = await copyTextToClipboard(note)
     if (!copied) {
-      alertMessage.value = trans.value.httpsRequired
+      notify(trans.value.httpsRequired)
       return
     }
     copiedNoteServerId.value = server.id
@@ -1286,7 +1226,7 @@ const copyServerSpec = async ({ key, text } = {}) => {
   try {
     const copied = await copyTextToClipboard(value)
     if (!copied) {
-      alertMessage.value = trans.value.httpsRequired
+      notify(trans.value.httpsRequired)
       return
     }
     copiedSpecKey.value = key
@@ -1453,7 +1393,7 @@ const resetAdminContext = () => {
   showDeleteModal.value = false
   showCopyModal.value = false
   showDbModal.value = false
-  validationError.value = null
+  notice.value = null
 }
 
 const switchAdminSite = async () => {
@@ -1594,13 +1534,13 @@ watch(
 
 const settingsError = (group, message = null) => {
   settingsPanelRef.value?.showSection(group)
-  validationError.value = message
+  if (message) notify(message)
 }
 
 const saveSettings = async () => {
   if (saving.value) return
 
-  validationError.value = null
+  notice.value = null
 
   const jwtSecret = settings.value.jwt_secret
   if (jwtSecret && jwtSecret.length > 0 && jwtSecret.length < 32) {
@@ -1685,7 +1625,6 @@ const saveSettings = async () => {
   }
 
   saving.value = true
-  saveResult.value = null
 
   const data = {
     action: 'save_settings',
@@ -1763,17 +1702,17 @@ const saveSettings = async () => {
   try {
     const result = await adminApiForSite(data)
     if (!result.error) {
-      saveResult.value = { success: true }
+      notify(trans.value.saveSuccess, true)
       applyMikusThemeOptions(themeOptionsResult.value)
       clearAdminPasswordInputs()
       changeAdminPassword.value = false
       settings.value.jwt_secret = ''
       loadSettings()
     } else {
-      saveResult.value = { success: false, error: getMessage(result.error) || 'fail' }
+      notify(getMessage(result.error))
     }
   } catch (e) {
-    saveResult.value = { success: false, error: e.message }
+    notify(e.message)
   } finally {
     saving.value = false
   }
@@ -1818,10 +1757,10 @@ const refreshServersCache = async () => {
   try {
     const result = await loadServers({ refresh: true })
     if (result?.error) {
-      alertMessage.value = getMessage(result.error) || result.error || trans.value.operationFailed
+      notify(getMessage(result.error) || result.error || trans.value.operationFailed)
       return
     }
-    alertMessage.value = trans.value.cacheCleared
+    notify(trans.value.cacheCleared, true)
   } finally {
     cacheRefreshing.value = false
   }
@@ -1837,7 +1776,7 @@ const refreshServers = async () => {
 const addServer = async (name, server_group) => {
   const apiIndex = selectedApiIndex.value
   if (!name) {
-    validationError.value = trans.value.enterServerName
+    notify(trans.value.enterServerName)
     return
   }
 
@@ -1845,14 +1784,14 @@ const addServer = async (name, server_group) => {
     const result = await adminApiForSite({ action: 'add', name, server_group })
     if (apiIndex !== selectedApiIndex.value) return result
     if (!result.error) {
-      saveResult.value = { success: true, message: getMessage(result.data.message) || trans.value.serverAdded }
+      notify(getMessage(result.data.message) || trans.value.serverAdded, true)
       showAddServer.value = false
       loadServers()
     } else {
-      saveResult.value = { success: false, error: getMessage(result.error) || 'Fail' }
+      notify(getMessage(result.error))
     }
   } catch (e) {
-    saveResult.value = { success: false, error: e.message }
+    notify(e.message)
   }
 }
 
@@ -1960,7 +1899,7 @@ const getAutoDiscoveryInstallCommand = () => buildAutoDiscoveryInstallCommand({
 
 const openAutoDiscoveryModal = () => {
   if (!savedAutoDiscovery.value) {
-    alertMessage.value = trans.value.autoAddDisabledTip
+    notify(trans.value.autoAddDisabledTip)
     return
   }
 
@@ -1975,7 +1914,7 @@ const closeAutoDiscoveryModal = () => {
 const copyAutoDiscoveryCmd = async () => {
   const copied = await copyTextToClipboard(getAutoDiscoveryInstallCommand())
   if (!copied) {
-    alertMessage.value = trans.value.httpsRequired
+    notify(trans.value.httpsRequired)
     return
   }
 
@@ -1989,7 +1928,7 @@ const copyCustomCmd = async () => {
   const cmd = getCustomInstallCommand()
   const copied = await copyTextToClipboard(cmd)
   if (!copied) {
-    alertMessage.value = trans.value.httpsRequired
+    notify(trans.value.httpsRequired)
     return
   }
 
@@ -2015,7 +1954,7 @@ const copyUninstallCmd = async () => {
   const cmd = getUninstallCommand()
   const copied = await copyTextToClipboard(cmd)
   if (!copied) {
-    alertMessage.value = trans.value.httpsRequired
+    notify(trans.value.httpsRequired)
     return
   }
 
@@ -2162,11 +2101,11 @@ const buildEditPayloadFromForm = (form) => {
 }
 
 const saveEdit = async () => {
-  validationError.value = null
+  notice.value = null
 
   const pingNodeValidation = getPingNodeValidation(editForm.value)
   if (!pingNodeValidation.valid) {
-    validationError.value = buildPingNodeError(pingNodeValidation.field)
+    notify(buildPingNodeError(pingNodeValidation.field))
     return
   }
 
@@ -2223,15 +2162,15 @@ const saveEdit = async () => {
   try {
     const result = await adminApiForSite(data)
     if (!result.error) {
-      saveResult.value = { success: true, message: getMessage(result.data.message) || trans.value.serverEdited }
+      notify(getMessage(result.data.message) || trans.value.serverEdited, true)
       cancelAutoUpdateWarning()
       showEditModal.value = false
       loadServers()
     } else {
-      saveResult.value = { success: false, error: getMessage(result.error) || 'Fail' }
+      notify(getMessage(result.error))
     }
   } catch (e) {
-    saveResult.value = { success: false, error: e.message }
+    notify(e.message)
   }
 }
 
@@ -2257,20 +2196,20 @@ const confirmDelete = async () => {
   try {
     const result = await adminApiForSite({ action: 'delete', id: deleteServerId.value })
     if (!result.error) {
-      saveResult.value = { success: true, message: getMessage(result.data.message) || trans.value.serverDeleted }
+      notify(getMessage(result.data.message) || trans.value.serverDeleted, true)
       showDeleteModal.value = false
       loadServers()
     } else {
-      saveResult.value = { success: false, error: getMessage(result.error) || 'Fail' }
+      notify(getMessage(result.error))
     }
   } catch (e) {
-    saveResult.value = { success: false, error: e.message }
+    notify(e.message)
   }
 }
 
 const batchDelete = async () => {
   if (selectedServers.value.length === 0) {
-    alertMessage.value = trans.value.selectServers
+    notify(trans.value.selectServers)
     return
   }
   if (!confirm(trans.value.confirmDeleteServers + selectedServers.value.length + trans.value.irreversible)) return
@@ -2278,14 +2217,14 @@ const batchDelete = async () => {
   try {
     const result = await adminApiForSite({ action: 'batch_delete', ids: selectedServers.value })
     if (!result.error) {
-      saveResult.value = { success: true, message: getMessage(result.data.message) || trans.value.serversDeleted }
+      notify(getMessage(result.data.message) || trans.value.serversDeleted, true)
       selectedServers.value = []
       loadServers()
     } else {
-      saveResult.value = { success: false, error: getMessage(result.error) || 'Fail' }
+      notify(getMessage(result.error))
     }
   } catch (e) {
-    saveResult.value = { success: false, error: e.message }
+    notify(e.message)
   }
 }
 
@@ -2303,7 +2242,7 @@ const getCommonBatchValue = (forms, field, fallback) => {
 const openBatchEditModal = () => {
   const selected = getSelectedServerRows()
   if (selected.length === 0) {
-    alertMessage.value = trans.value.selectServersToEdit || trans.value.selectServers
+    notify(trans.value.selectServersToEdit || trans.value.selectServers)
     return
   }
 
@@ -2326,13 +2265,13 @@ const saveBatchEdit = async () => {
 
   const enabledFields = Object.keys(batchEditEnabled.value).filter(field => batchEditEnabled.value[field])
   if (enabledFields.length === 0) {
-    alertMessage.value = trans.value.noBatchEditFields || 'Please select fields to update'
+    notify(trans.value.noBatchEditFields || 'Please select fields to update')
     return
   }
 
   const selected = getSelectedServerRows()
   if (selected.length === 0) {
-    alertMessage.value = trans.value.selectServersToEdit || trans.value.selectServers
+    notify(trans.value.selectServersToEdit || trans.value.selectServers)
     return
   }
 
@@ -2341,7 +2280,7 @@ const saveBatchEdit = async () => {
     if (!ok) return
   }
 
-  validationError.value = null
+  notice.value = null
   batchEditing.value = true
 
   try {
@@ -2353,26 +2292,23 @@ const saveBatchEdit = async () => {
       }
       const built = buildEditPayloadFromForm(form)
       if (built.error) {
-        validationError.value = built.error
+        notify(built.error)
         return
       }
       const result = await adminApiForSite(built.payload)
       if (result.error) {
-        saveResult.value = { success: false, error: getMessage(result.error) || 'Fail' }
+        notify(getMessage(result.error))
         return
       }
       updated += 1
     }
 
-    saveResult.value = {
-      success: true,
-      message: (trans.value.batchEditSuccess || 'Batch edit completed').replace('{count}', updated)
-    }
+    notify((trans.value.batchEditSuccess || 'Batch edit completed').replace('{count}', updated), true)
     selectedServers.value = []
     showBatchEditModal.value = false
     await loadServers()
   } catch (e) {
-    saveResult.value = { success: false, error: e.message }
+    notify(e.message)
   } finally {
     batchEditing.value = false
   }
@@ -2410,7 +2346,7 @@ const uploadImageSetting = (e, field) => {
   const file = e.target.files[0]
   if (!file) return
   if (file.size > 800 * 1024) {
-    alertMessage.value = trans.value.imageSizeWarning
+    notify(trans.value.imageSizeWarning)
     return
   }
   const reader = new FileReader()
@@ -2472,7 +2408,7 @@ const queryD1Usage = async () => {
   if (d1UsageLoading.value) return
   d1UsageLoading.value = true
   d1UsageResult.value = null
-  alertMessage.value = null
+  notice.value = null
 
   try {
     const result = await adminApiForSite({
@@ -2483,10 +2419,10 @@ const queryD1Usage = async () => {
     if (!result.error) {
       d1UsageResult.value = result.data
     } else {
-      alertMessage.value = getMessage(result.error) || result.error || trans.value.operationFailed
+      notify(getMessage(result.error) || result.error || trans.value.operationFailed)
     }
   } catch (e) {
-    alertMessage.value = getMessage(e.message) || e.message || trans.value.operationFailed
+    notify(getMessage(e.message) || e.message || trans.value.operationFailed)
   } finally {
     d1UsageLoading.value = false
   }
@@ -2515,12 +2451,12 @@ const sendTestNotification = async () => {
       expire_notification_time: normalizeExpireNotificationTimeSetting(settings.value.expire_notification_time)
     })
     if (!result.error) {
-      alertMessage.value = getMessage(result.data.message) || trans.value.testNotificationSent
+      notify(getMessage(result.data.message) || trans.value.testNotificationSent, true)
     } else {
-      alertMessage.value = getMessage(result.error) || trans.value.testNotificationFailed
+      notify(getMessage(result.error) || trans.value.testNotificationFailed)
     }
   } catch (e) {
-    alertMessage.value = trans.value.testNotificationFailed + ': ' + e.message
+    notify(trans.value.testNotificationFailed + ': ' + e.message)
   } finally {
     testNotificationLoading.value = false
   }

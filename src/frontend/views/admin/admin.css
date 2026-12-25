@@ -1,5 +1,5 @@
 /* Keep the public dashboard's terminal theme separate from the admin console. */
-body:has(.admin-ui)::before, body:has(.admin-ui) #loading { display: none; }
+body:has(.admin-ui)::before { display: none; }
 
 .admin-ui {
   color-scheme: dark;
@@ -27,6 +27,7 @@ body:has(.admin-ui)::before, body:has(.admin-ui) #loading { display: none; }
   --bg-hover-solid: var(--hover);
   --border-active: var(--input-border);
   --text-muted: var(--text-secondary);
+  --icon-color: var(--text-secondary);
   --accent-cyan: var(--accent-blue);
   --terminal-font: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
   --header-height: 60px;
@@ -98,6 +99,7 @@ body.light .admin-ui {
 }
 .admin-ui .admin-link-header, .admin-logout { padding: 9px; }
 .admin-ui .theme-toggle { background: var(--subtle); border-radius: 6px; }
+.admin-ui .theme-btn:hover, .admin-ui .lang-select-wrapper:hover { --icon-color: var(--text-primary); }
 .admin-ui .theme-btn.active { background: var(--surface); color: var(--text-primary); box-shadow: var(--control-shadow); }
 .admin-shell {
   display: grid;
@@ -241,6 +243,46 @@ body.light .admin-ui {
 .admin-ui .section-title > span:first-child { display: none; }
 .admin-ui .modal-dialog { border-radius: 10px; background: var(--surface); box-shadow: 0 12px 48px #0002; }
 .admin-ui .modal-overlay { backdrop-filter: none; background: #12172266; }
+.admin-ui .admin-loading-overlay { background: color-mix(in srgb, var(--canvas) 86%, transparent); }
+.admin-ui .loading-text { animation: none; margin: 0; }
+
+.admin-notice {
+  position: fixed;
+  z-index: 1100;
+  right: 24px;
+  bottom: 24px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: min(360px, calc(100% - 32px));
+  padding: 12px 10px 12px 16px;
+  background: var(--surface);
+  border: 1px solid var(--border-color);
+  border-radius: 12px;
+  box-shadow: 0 4px 16px #0002, 0 1px 3px #0001;
+}
+.admin-notice > svg { color: var(--accent-green); }
+.admin-notice[role=alert] > svg { color: var(--accent-red); }
+.admin-notice span { overflow-wrap: anywhere; max-height: 35vh; overflow: auto; }
+.admin-notice button {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  margin-left: auto;
+  background: none;
+  border: none;
+  border-radius: 6px;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+.admin-notice button:hover { background: var(--hover); color: var(--text-primary); }
+.admin-shell:has(#tab-settings.active) .admin-notice { bottom: 148px; }
+@media (max-width: 600px) {
+  .admin-notice { right: 16px; bottom: 16px; }
+  .admin-shell:has(#tab-settings.active) .admin-notice { bottom: 88px; }
+}
 
 /* Server inventory */
 .admin-stats { display: grid; grid-template-columns: repeat(4, 1fr); margin-bottom: 24px; }

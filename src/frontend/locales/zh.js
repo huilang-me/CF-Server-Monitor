@@ -218,7 +218,7 @@ export default {
   showPrice: '显示价格',
   showExpire: '显示到期时间',
   showTf: '显示流量配额',
-  showThreeNetDetails: '首页显示节点详情',
+  showThreeNetDetails: '显示三网详情',
   longHistoryPoints: '长时历史数据点数',
   longHistoryPointsTip: '查询超过 1 小时时返回的采样点数。点数越多，细节越丰富，但读取行数也越多。',
   historyPointCount: '{points} 个点',
