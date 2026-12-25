@@ -65,8 +65,7 @@
       </div>
 
       <div v-if="loading" class="theme-loading">
-        <div class="loading-spinner"></div>
-        <div class="loading-text">$ {{ trans.themeStoreLoading }}...</div>
+        <div class="loading-text" role="status">{{ trans.themeStoreLoading }}</div>
       </div>
 
       <div v-else-if="error" class="danger-box mb-4">
@@ -446,8 +445,8 @@ const getThemeStoreLoadFailed = () => {
   return props.trans.themeStoreLoadFailed || 'Failed to load theme store'
 }
 
-const showThemeMessage = (message) => {
-  if (message) emit('alert-message', message)
+const showThemeMessage = (message, success = false) => {
+  if (message) emit('alert-message', message, success)
 }
 
 const normalizeThemeStore = (data) => {
@@ -819,7 +818,8 @@ const saveThemeUrl = async (themeUrl, applyingId) => {
     emit('theme-applied', themeUrl)
     emit('theme-options-applied', themeOptions)
     showThemeMessage(
-      getSafeExternalUrl(themeUrl) ? props.trans.themeAppliedStarTip : props.trans.themeApplied
+      getSafeExternalUrl(themeUrl) ? props.trans.themeAppliedStarTip : props.trans.themeApplied,
+      true
     )
   } catch (e) {
     showThemeMessage(e.message || props.trans.themeApplyFailed)
@@ -855,7 +855,7 @@ const saveMikusTheme = async (enabled, applyingId) => {
 
     emit('theme-applied', '')
     emit('theme-options-applied', themeOptions)
-    showThemeMessage(props.trans.themeApplied)
+    showThemeMessage(props.trans.themeApplied, true)
   } catch (e) {
     showThemeMessage(e.message || props.trans.themeApplyFailed)
   } finally {
@@ -1605,16 +1605,6 @@ a.theme-stars:hover .star-count {
   .theme-current-actions,
   .theme-current-actions .btn {
     width: 100%;
-  }
-
-  .theme-actions {
-    flex-wrap: nowrap;
-  }
-
-  .theme-actions .btn {
-    flex: 1 1 0;
-    min-width: 0;
-    padding: 6px 4px;
   }
 
   .theme-custom-form .form-input {

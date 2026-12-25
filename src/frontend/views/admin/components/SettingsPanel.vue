@@ -1,8 +1,12 @@
 <template>
   <div id="tab-settings" class="tab-content" :class="{ active: activeTab === 'settings' }">
-    <div class="settings-grid">
-      <div class="settings-section" v-if="canEditSiteSettings">
-        <div class="section-title"><span>▸</span> {{ trans.appearance }} 1</div>
+    <div class="settings-links">
+      <button v-for="group in settingsGroups" :key="group" type="button" :aria-pressed="section === group"
+        :class="{ invalid: invalidGroups[group] }" @click="section = group">{{ trans[group] }}</button>
+    </div>
+    <div class="settings-grid" :class="{ paired: section === 'appearance' || section === 'adminLoginSettings' }">
+      <div v-show="section === 'appearance'" class="settings-section" v-if="canEditSiteSettings">
+        <div class="section-title"><span>▸</span> {{ trans.appearance }}</div>
 
         <div class="form-row">
           <div class="form-group flex-1">
@@ -39,13 +43,13 @@
           </div>
         </div>
 
-        <div class="form-row">
+        <div class="asset-fields">
           <div class="form-group ">
             <label class="form-label">
               {{ trans.bgImage }}
               <HelpTooltip :text="trans.remoteImageTip" />
             </label>
-            <div class="flex" style="gap:8px;">
+            <div class="asset-field">
               <div class="input-clear-wrap">
                 <input type="text" v-model="settings.custom_bg" class="form-input" placeholder="https://...">
                 <button
@@ -56,7 +60,7 @@
                 >×</button>
               </div>
               <div class="upload-btn-wrapper">
-                <button class="btn btn-margin-0">📁 {{ trans.upload }}</button>
+                <button class="btn btn-margin-0"><AdminIcon name="upload" /> {{ trans.upload }}</button>
                 <input type="file" accept="image/*" @change="$emit('upload-bg', $event)">
               </div>
             </div>
@@ -68,7 +72,7 @@
               {{ trans.mobileBgImage }}
               <HelpTooltip :text="trans.remoteImageTip" />
             </label>
-            <div class="flex" style="gap:8px;">
+            <div class="asset-field">
               <div class="input-clear-wrap">
                 <input type="text" v-model="settings.custom_bg_mobile" class="form-input" placeholder="https://...">
                 <button
@@ -79,7 +83,7 @@
                 >×</button>
               </div>
               <div class="upload-btn-wrapper">
-                <button class="btn btn-margin-0">📁 {{ trans.upload }}</button>
+                <button class="btn btn-margin-0"><AdminIcon name="upload" /> {{ trans.upload }}</button>
                 <input type="file" accept="image/*" @change="$emit('upload-bg-mobile', $event)">
               </div>
             </div>
@@ -91,7 +95,7 @@
               {{ trans.favicon }}
               <HelpTooltip :text="trans.remoteImageTip" />
             </label>
-            <div class="flex" style="gap:8px;">
+            <div class="asset-field">
               <div class="input-clear-wrap">
                 <input type="text" v-model="settings.favicon" class="form-input" placeholder="https://...">
                 <button
@@ -102,7 +106,7 @@
                 >×</button>
               </div>
               <div class="upload-btn-wrapper">
-                <button class="btn btn-margin-0">📁 {{ trans.upload }}</button>
+                <button class="btn btn-margin-0"><AdminIcon name="upload" /> {{ trans.upload }}</button>
                 <input type="file" accept="image/*,.ico" @change="$emit('upload-favicon', $event)">
               </div>
             </div>
@@ -131,8 +135,8 @@
         </div>
       </div>
 
-      <div class="settings-section" v-if="canEditSiteSettings">
-        <div class="section-title"><span>▸</span> {{ trans.appearance }} 2</div>
+      <div v-show="section === 'appearance'" class="settings-section" v-if="canEditSiteSettings">
+        <div class="section-title"><span>▸</span> {{ trans.custom }}</div>
 
         <div class="form-row">
           <div class="form-group flex-1">
@@ -163,7 +167,7 @@
 
       </div>
 
-      <div class="settings-section">
+      <div v-show="section === 'displayOptions'" class="settings-section">
         <div class="section-title"><span>▸</span> {{ trans.displayOptions }}</div>
 
         <div class="form-row">
@@ -263,7 +267,7 @@
         </div>
       </div>
 
-      <div class="settings-section">
+      <div v-show="section === 'notifications'" class="settings-section">
         <div class="section-title"><span>▸</span> {{ trans.notifications }}</div>
         <div class="form-row">
           <div class="form-group flex-1">
@@ -307,8 +311,8 @@
             <label class="form-label">{{ trans.telegramToken }}</label>
             <div class="password-input-wrapper">
               <input type="text" name="tg_bot_token" autocomplete="off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" v-model="settings.tg_bot_token" :class="['form-input', { 'secret-input-masked': !passwordVisible.tgBotToken }]" placeholder="Bot Token or Webhook URL">
-              <button type="button" class="password-toggle" @click="$emit('toggle-password', 'tgBotToken')">
-                {{ passwordVisible.tgBotToken ? '🙈' : '👁️' }}
+              <button type="button" class="password-toggle" :aria-label="trans.password" :aria-pressed="passwordVisible.tgBotToken" @click="$emit('toggle-password', 'tgBotToken')">
+                <AdminIcon :name="passwordVisible.tgBotToken ? 'eyeOff' : 'eye'" />
               </button>
             </div>
           </div>
@@ -317,8 +321,8 @@
             <label class="form-label">{{ trans.chatId }}</label>
             <div class="password-input-wrapper">
               <input type="text" name="tg_chat_id" autocomplete="off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" v-model="settings.tg_chat_id" :class="['form-input', { 'secret-input-masked': !passwordVisible.tgChatId }]" placeholder="Optional Chat ID">
-              <button type="button" class="password-toggle" @click="$emit('toggle-password', 'tgChatId')">
-                {{ passwordVisible.tgChatId ? '🙈' : '👁️' }}
+              <button type="button" class="password-toggle" :aria-label="trans.password" :aria-pressed="passwordVisible.tgChatId" @click="$emit('toggle-password', 'tgChatId')">
+                <AdminIcon :name="passwordVisible.tgChatId ? 'eyeOff' : 'eye'" />
               </button>
             </div>
           </div>
@@ -370,8 +374,8 @@
               <label class="form-label">{{ trans.smtpPassword || 'Password' }}</label>
               <div class="password-input-wrapper">
                 <input type="text" name="smtp_password" autocomplete="new-password" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" v-model="smtpConfig.password" @blur="validateSmtpField('password')" :class="['form-input', { 'secret-input-masked': !passwordVisible.smtpPassword }]" placeholder="SMTP password / app password">
-                <button type="button" class="password-toggle" @click="$emit('toggle-password', 'smtpPassword')">
-                  {{ passwordVisible.smtpPassword ? '🙈' : '👁️' }}
+                <button type="button" class="password-toggle" :aria-label="trans.password" :aria-pressed="passwordVisible.smtpPassword" @click="$emit('toggle-password', 'smtpPassword')">
+                  <AdminIcon :name="passwordVisible.smtpPassword ? 'eyeOff' : 'eye'" />
                 </button>
               </div>
               <p v-if="smtpErrors.password" class="text-danger text-sm">{{ smtpErrors.password }}</p>
@@ -414,8 +418,8 @@
                   :class="['form-input', { 'secret-input-masked': !passwordVisible.notificationWebhookUrl }]"
                   placeholder="https://example.com/webhook"
                 >
-                <button type="button" class="password-toggle" @click="$emit('toggle-password', 'notificationWebhookUrl')">
-                  {{ passwordVisible.notificationWebhookUrl ? '🙈' : '👁️' }}
+                <button type="button" class="password-toggle" :aria-label="trans.password" :aria-pressed="passwordVisible.notificationWebhookUrl" @click="$emit('toggle-password', 'notificationWebhookUrl')">
+                  <AdminIcon :name="passwordVisible.notificationWebhookUrl ? 'eyeOff' : 'eye'" />
                 </button>
               </div>
             </div>
@@ -525,7 +529,7 @@
 
         <div class="form-row">
           <div class="form-group flex-1">
-            <button type="button" @click="$emit('send-test-notification')" class="btn btn-primary" :disabled="testNotificationLoading">{{ testNotificationLoading ? '⏳' : '📨' }} {{ trans.sendTestNotification }}</button>
+            <button type="button" @click="$emit('send-test-notification')" class="btn btn-primary" :disabled="testNotificationLoading">{{ trans.sendTestNotification }}</button>
           </div>
         </div>
 
@@ -621,7 +625,7 @@
         </div>
       </div>
 
-      <div class="settings-section">
+      <div v-show="section === 'securitySettings'" class="settings-section">
         <div class="section-title"><span>▸</span> {{ trans.securitySettings }}</div>
 
         <div class="form-row">
@@ -653,8 +657,8 @@
             <label class="form-label">{{ trans.turnstileSecretKey }}</label>
             <div class="password-input-wrapper">
               <input type="text" name="turnstile_secret_key" autocomplete="off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" v-model="settings.turnstile_secret_key" :class="['form-input', { 'secret-input-masked': !passwordVisible.turnstileSecret }]" :placeholder="trans.turnstileSecretKeyPlaceholder">
-              <button type="button" class="password-toggle" @click="$emit('toggle-password', 'turnstileSecret')">
-                {{ passwordVisible.turnstileSecret ? '🙈' : '👁️' }}
+              <button type="button" class="password-toggle" :aria-label="trans.password" :aria-pressed="passwordVisible.turnstileSecret" @click="$emit('toggle-password', 'turnstileSecret')">
+                <AdminIcon :name="passwordVisible.turnstileSecret ? 'eyeOff' : 'eye'" />
               </button>
             </div>
           </div>
@@ -668,8 +672,8 @@
             </label>
             <div class="password-input-wrapper">
               <input type="text" name="jwt_secret" autocomplete="off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" v-model="settings.jwt_secret" :class="['form-input', { 'secret-input-masked': !passwordVisible.jwtSecret }]" placeholder="••••••••••••••••••••••••••••••••">
-              <button type="button" class="password-toggle" @click="$emit('toggle-password', 'jwtSecret')">
-                {{ passwordVisible.jwtSecret ? '🙈' : '👁️' }}
+              <button type="button" class="password-toggle" :aria-label="trans.password" :aria-pressed="passwordVisible.jwtSecret" @click="$emit('toggle-password', 'jwtSecret')">
+                <AdminIcon :name="passwordVisible.jwtSecret ? 'eyeOff' : 'eye'" />
               </button>
             </div>
           </div>
@@ -696,8 +700,8 @@
                 :class="['form-input', { 'secret-input-masked': !passwordVisible.ua, 'input-invalid': userAgentInvalid }]"
                 placeholder="cfsm"
               >
-              <button type="button" class="password-toggle" @click="$emit('toggle-password', 'ua')">
-                {{ passwordVisible.ua ? '🙈' : '👁️' }}
+              <button type="button" class="password-toggle" :aria-label="trans.password" :aria-pressed="passwordVisible.ua" @click="$emit('toggle-password', 'ua')">
+                <AdminIcon :name="passwordVisible.ua ? 'eyeOff' : 'eye'" />
               </button>
             </div>
             <p v-if="userAgentInvalid" class="text-red text-sm mt-1">{{ trans.customUserAgentInvalid }}</p>
@@ -723,8 +727,8 @@
                 :class="['form-input', { 'secret-input-masked': !passwordVisible.appPassword, 'input-invalid': appPasswordInvalid }]"
                 :placeholder="trans.appPasswordPlaceholder"
               >
-              <button type="button" class="password-toggle" @click="$emit('toggle-password', 'appPassword')">
-                {{ passwordVisible.appPassword ? '🙈' : '👁️' }}
+              <button type="button" class="password-toggle" :aria-label="trans.password" :aria-pressed="passwordVisible.appPassword" @click="$emit('toggle-password', 'appPassword')">
+                <AdminIcon :name="passwordVisible.appPassword ? 'eyeOff' : 'eye'" />
               </button>
             </div>
             <p v-if="appPasswordInvalid" class="text-red text-sm mt-1">{{ trans.appPasswordInvalid }}</p>
@@ -733,7 +737,7 @@
 
       </div>
 
-      <div class="settings-section">
+      <div v-show="section === 'cloudflareSettings'" class="settings-section">
         <div class="section-title"><span>▸</span> {{ trans.cloudflareSettings }}</div>
 
         <div class="form-row">
@@ -749,8 +753,8 @@
             </label>
             <div class="password-input-wrapper">
               <input type="text" name="cloudflare_token" autocomplete="off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" v-model="settings.cloudflare_token" :class="['form-input', { 'secret-input-masked': !passwordVisible.cloudflareToken }]" :placeholder="trans.cloudflareTokenPlaceholder">
-              <button type="button" class="password-toggle" @click="$emit('toggle-password', 'cloudflareToken')">
-                {{ passwordVisible.cloudflareToken ? '🙈' : '👁️' }}
+              <button type="button" class="password-toggle" :aria-label="trans.password" :aria-pressed="passwordVisible.cloudflareToken" @click="$emit('toggle-password', 'cloudflareToken')">
+                <AdminIcon :name="passwordVisible.cloudflareToken ? 'eyeOff' : 'eye'" />
               </button>
             </div>
           </div>
@@ -758,13 +762,13 @@
 
         <div class="form-row">
           <div class="form-group  flex-1">
-            <button type="button" @click="$emit('query-d1-usage')" class="btn btn-primary btn-lg" :disabled="d1UsageLoading">{{ d1UsageLoading ? '⏳' : '🔍' }} {{ trans.queryD1Quota }}</button>
+            <button type="button" @click="$emit('query-d1-usage')" class="btn btn-primary btn-lg" :disabled="d1UsageLoading"><AdminIcon name="search" /> {{ trans.queryD1Quota }}</button>
           </div>
         </div>
 
       </div>
 
-      <div class="settings-section">
+      <div v-show="section === 'adminLoginSettings'" class="settings-section">
         <div class="section-title"><span>▸</span> {{ trans.adminLoginSettings }}</div>
 
         <div class="form-group">
@@ -806,8 +810,8 @@
                 class="form-input"
                 :placeholder="settings.password_configured ? '••••••••' : ''"
               >
-              <button type="button" class="password-toggle" @click="$emit('toggle-password', 'password')">
-                {{ passwordVisible.password ? '🙈' : '👁️' }}
+              <button type="button" class="password-toggle" :aria-label="trans.password" :aria-pressed="passwordVisible.password" @click="$emit('toggle-password', 'password')">
+                <AdminIcon :name="passwordVisible.password ? 'eyeOff' : 'eye'" />
               </button>
             </div>
           </div>
@@ -827,8 +831,8 @@
                 class="form-input"
                 :placeholder="settings.password_configured ? '••••••••' : ''"
               >
-              <button type="button" class="password-toggle" @click="$emit('toggle-password', 'confirmPassword')">
-                {{ passwordVisible.confirmPassword ? '🙈' : '👁️' }}
+              <button type="button" class="password-toggle" :aria-label="trans.password" :aria-pressed="passwordVisible.confirmPassword" @click="$emit('toggle-password', 'confirmPassword')">
+                <AdminIcon :name="passwordVisible.confirmPassword ? 'eyeOff' : 'eye'" />
               </button>
             </div>
           </div>
@@ -836,9 +840,9 @@
 
       </div>
 
-      <PasskeyManager :trans="trans" :api-index="selectedApiIndex" :active="activeTab === 'settings'" :available="passkeyAvailable" />
+      <PasskeyManager v-show="section === 'adminLoginSettings'" :trans="trans" :api-index="selectedApiIndex" :active="activeTab === 'settings' && section === 'adminLoginSettings'" :available="passkeyAvailable" />
 
-      <div class="settings-section">
+      <div v-show="section === 'pingNodes'" class="settings-section">
         <div class="section-title"><span>▸</span> {{ trans.pingNodes }}</div>
 
         <div class="ping-node-grid">
@@ -884,13 +888,14 @@
 
     <div class="settings-save-bar">
       <span class="settings-save-hint">{{ trans.saveHint }}</span>
-      <button @click="$emit('save-settings')" class="btn btn-primary btn-lg" :disabled="saving || hasPingNodeErrors || userAgentInvalid || appPasswordInvalid">{{ saving ? '⏳' : '💾' }} {{ saving ? trans.saving : trans.saveConfig }}</button>
+      <button @click="$emit('save-settings')" class="btn btn-primary btn-lg" :disabled="saving || hasPingNodeErrors || userAgentInvalid || appPasswordInvalid">{{ saving ? trans.saving : trans.saveConfig }}</button>
     </div>
   </div>
 </template>
 
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import AdminIcon from './AdminIcon.vue'
 import HelpTooltip from '../../../components/HelpTooltip.vue'
 import PasskeyManager from './PasskeyManager.vue'
 import { FRONTEND_WS_TIMEOUT_MINUTES_MAX, HISTORY } from '../../../utils/constants.js'
@@ -927,8 +932,7 @@ const props = defineProps({
 const emit = defineEmits([
   'toggle-password', 'toggle-admin-password-change',
   'save-settings', 'upload-bg', 'upload-bg-mobile', 'upload-favicon',
-  'send-test-notification', 'query-d1-usage',
-  'alert-message'
+  'send-test-notification', 'query-d1-usage'
 ])
 
 const isLocalHostname = (value) => {
@@ -953,6 +957,15 @@ const canEditSiteSettings = computed(() =>
   isLocalHostname(props.currentOrigin) ||
   isLocalHostname(props.selectedApiBase)
 )
+
+const settingsGroups = computed(() => [
+  ...(canEditSiteSettings.value ? ['appearance'] : []),
+  'displayOptions', 'adminLoginSettings', 'securitySettings', 'notifications', 'cloudflareSettings', 'pingNodes'
+])
+const section = ref(settingsGroups.value[0])
+watch(settingsGroups, groups => {
+  if (!groups.includes(section.value)) section.value = groups[0]
+})
 
 const commonNotificationTimezones = [
   'UTC',
@@ -1539,7 +1552,12 @@ const appPasswordInvalid = computed(() => {
     !APP_PASSWORD_ALLOWED_RE.test(value)
 })
 
-const validatePingNodes = () => !hasPingNodeErrors.value
+const invalidGroups = computed(() => ({
+  appearance: Object.values(cspErrors).some(Boolean),
+  securitySettings: userAgentInvalid.value || appPasswordInvalid.value,
+  notifications: Object.values(smtpErrors).some(Boolean),
+  pingNodes: hasPingNodeErrors.value
+}))
 
 const isValidCspOrigin = (value) => {
   const raw = String(value || '').trim()
@@ -1580,5 +1598,9 @@ onBeforeUnmount(() => {
   document.removeEventListener('click', closeResourceAlertServerDropdowns)
 })
 
-defineExpose({ validateCspField, cspErrors, validatePingNodes, pingNodeErrors, validateSmtpFields, smtpErrors })
+const showSection = group => {
+  if (settingsGroups.value.includes(group)) section.value = group
+}
+
+defineExpose({ showSection, validateCspField, validateSmtpFields })
 </script>

@@ -32,13 +32,13 @@ test('Passkey registration and authentication enforce WebAuthn security', { skip
   }
   const denied = result => assert.ok(result.status >= 400 || result.body.error, JSON.stringify(result));
 
-  await t.test('registration requires an authenticated session and the correct password', async () => {
+  await t.test('registration requires a valid admin session', async () => {
+    denied(await request('passkey_register_options'));
     denied(await request('passkey_register_options', { password: env.API_SECRET }));
-    denied(await request('passkey_register_options', { password: 'wrong' }, { authenticated: true }));
   });
 
   await t.test('registration supports device and external passkeys with a nonempty account display name', async () => {
-    const normal = await request('passkey_register_options', { password: env.API_SECRET }, { authenticated: true });
+    const normal = await request('passkey_register_options', {}, { authenticated: true });
     assert.equal(normal.status, 200, JSON.stringify(normal));
     assert.equal(normal.body.options.authenticatorSelection.authenticatorAttachment, undefined);
     assert.equal(normal.body.options.authenticatorSelection.userVerification, 'required');
@@ -48,7 +48,7 @@ test('Passkey registration and authentication enforce WebAuthn security', { skip
   });
 
   await t.test('cross-origin requests cannot start or manage a credential', async () => {
-    denied(await request('passkey_register_options', { password: env.API_SECRET }, { authenticated: true, origin: 'https://evil.example' }));
+    denied(await request('passkey_register_options', {}, { authenticated: true, origin: 'https://evil.example' }));
     denied(await request('passkey_login_options', {}, { origin: 'https://evil.example' }));
   });
 
@@ -64,7 +64,7 @@ test('Passkey registration and authentication enforce WebAuthn security', { skip
   });
 
   await t.test('registration rejects an authenticator without user verification', async () => {
-    const begin = await request('passkey_register_options', { password: env.API_SECRET }, { authenticated: true });
+    const begin = await request('passkey_register_options', {}, { authenticated: true });
     assert.equal(begin.status, 200, JSON.stringify(begin));
     const { challengeId, options } = begin.body;
     const credential = auth.registration({ challenge: options.challenge, userVerified: false });
@@ -73,7 +73,7 @@ test('Passkey registration and authentication enforce WebAuthn security', { skip
 
   await t.test('registration refuses cross-origin iframe client data', async () => {
     for (const options of [{ crossOrigin: true }, { topOrigin: 'https://evil.example' }]) {
-      const begin = await request('passkey_register_options', { password: env.API_SECRET }, { authenticated: true });
+      const begin = await request('passkey_register_options', {}, { authenticated: true });
       assert.equal(begin.status, 200, JSON.stringify(begin));
       const credential = auth.registration({ challenge: begin.body.options.challenge, ...options });
       denied(await request('passkey_register_verify', { challengeId: begin.body.challengeId, credential }, { authenticated: true }));
@@ -81,7 +81,7 @@ test('Passkey registration and authentication enforce WebAuthn security', { skip
   });
 
   await t.test('registration challenges cannot be used for login', async () => {
-    const begin = await request('passkey_register_options', { password: env.API_SECRET }, { authenticated: true });
+    const begin = await request('passkey_register_options', {}, { authenticated: true });
     assert.equal(begin.status, 200, JSON.stringify(begin));
     const { challengeId, options } = begin.body;
     const credential = auth.assertion({ challenge: options.challenge });
@@ -89,7 +89,7 @@ test('Passkey registration and authentication enforce WebAuthn security', { skip
   });
 
   await t.test('registration challenge cannot be used from another valid session', async () => {
-    const begin = await request('passkey_register_options', { password: env.API_SECRET }, { authenticated: true });
+    const begin = await request('passkey_register_options', {}, { authenticated: true });
     const realNow = Date.now;
     let anotherToken;
     try {
@@ -109,7 +109,7 @@ test('Passkey registration and authentication enforce WebAuthn security', { skip
     const encodedToken = encodeURIComponent(token).replaceAll('.', '%2E');
     for (const authorization of ['', 'Bearer invalid-token']) {
       const key = createAuthenticator();
-      const begin = await request('passkey_register_options', { password: env.API_SECRET }, {
+      const begin = await request('passkey_register_options', {}, {
         headers: { Cookie: `cfsm_auth=${encodedToken}`, ...(authorization ? { Authorization: authorization } : {}) }
       });
       assert.equal(begin.status, 200, JSON.stringify(begin));
@@ -118,12 +118,12 @@ test('Passkey registration and authentication enforce WebAuthn security', { skip
         credential: key.registration({ challenge: begin.body.options.challenge })
       }, { authenticated: true });
       assert.equal(verified.status, 200, JSON.stringify(verified));
-      await request('passkey_delete', { id: key.id, password: env.API_SECRET }, { authenticated: true });
+      await request('passkey_delete', { id: key.id }, { authenticated: true });
     }
   });
 
   await t.test('changing the password invalidates pending registrations', async () => {
-    const begin = await request('passkey_register_options', { password: env.API_SECRET }, { authenticated: true });
+    const begin = await request('passkey_register_options', {}, { authenticated: true });
     const key = createAuthenticator();
     const original = sys.password;
     sys.password = 'changed-password-hash';
@@ -138,7 +138,7 @@ test('Passkey registration and authentication enforce WebAuthn security', { skip
   });
 
   await t.test('a real credential can register, but its challenge cannot be replayed', async () => {
-    const options = await request('passkey_register_options', { password: env.API_SECRET }, { authenticated: true });
+    const options = await request('passkey_register_options', {}, { authenticated: true });
     assert.equal(options.status, 200, JSON.stringify(options));
     const { challengeId, options: publicOptions } = options.body;
     const credential = auth.registration({ challenge: publicOptions.challenge });
@@ -155,7 +155,7 @@ test('Passkey registration and authentication enforce WebAuthn security', { skip
     const credential = auth.assertion({ challenge: options.challenge, counter: 1 });
     denied(await request('passkey_login_verify', { challengeId, credential }));
 
-    const reg = await request('passkey_register_options', { password: env.API_SECRET }, { authenticated: true });
+    const reg = await request('passkey_register_options', {}, { authenticated: true });
     await db.prepare('UPDATE passkey_challenges SET expires_at = ? WHERE id = ?').bind(0, reg.body.challengeId).run();
     const second = createAuthenticator();
     denied(await request('passkey_register_verify', {
@@ -270,7 +270,7 @@ test('Passkey registration and authentication enforce WebAuthn security', { skip
   });
 
   await t.test('multiple credentials can be registered and the backup remains usable', async () => {
-    const begin = await request('passkey_register_options', { password: env.API_SECRET }, { authenticated: true });
+    const begin = await request('passkey_register_options', {}, { authenticated: true });
     assert.equal(begin.status, 200, JSON.stringify(begin));
     const { challengeId, options } = begin.body;
     const registration = await request('passkey_register_verify', {
@@ -305,10 +305,11 @@ test('Passkey registration and authentication enforce WebAuthn security', { skip
     }));
   });
 
-  await t.test('deleting a credential requires the current password', async () => {
-    denied(await request('passkey_delete', { id: auth.id, password: 'wrong' }, { authenticated: true }));
+  await t.test('deleting a credential requires a valid admin session but no password', async () => {
+    denied(await request('passkey_delete', { id: auth.id }));
+    denied(await request('passkey_delete', { id: auth.id }, { authenticated: true, origin: 'https://evil.example' }));
     denied(await request('passkey_delete', { id: auth.id, password: env.API_SECRET }));
-    const deletion = await request('passkey_delete', { id: auth.id, password: env.API_SECRET }, { authenticated: true });
+    const deletion = await request('passkey_delete', { id: auth.id }, { authenticated: true });
     assert.equal(deletion.status, 200, JSON.stringify(deletion));
     const revokedBegin = await request('passkey_login_options');
     denied(await request('passkey_login_verify', {

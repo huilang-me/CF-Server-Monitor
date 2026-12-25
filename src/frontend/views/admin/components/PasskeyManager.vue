@@ -15,12 +15,7 @@
         <label class="form-label" for="passkey-name">{{ trans.passkeyName }}</label>
         <input id="passkey-name" v-model.trim="name" class="form-input" type="text" maxlength="80" :disabled="busy" :placeholder="trans.passkeyNamePlaceholder">
       </div>
-      <div class="form-group">
-        <label class="form-label" for="passkey-password">{{ trans.passkeyPassword }}</label>
-        <input id="passkey-password" v-model="password" class="form-input" type="password" autocomplete="current-password" :disabled="busy" :placeholder="trans.passkeyPassword">
-      </div>
-      <p class="passkey-hint">{{ trans.passkeyPasswordHint }}</p>
-      <button type="button" class="btn btn-primary" :disabled="busy || !password" @click="add">{{ busy ? '⏳' : '+' }} {{ trans.passkeyAdd }}</button>
+      <button type="button" class="btn btn-primary" :disabled="busy" @click="add">{{ busy ? '⏳' : '+' }} {{ trans.passkeyAdd }}</button>
       <p v-if="message" role="status" class="passkey-message">{{ message }}</p>
     </template>
   </div>
@@ -41,7 +36,6 @@ const props = defineProps({
 
 const credentials = ref([])
 const name = ref('')
-const password = ref('')
 const message = ref('')
 const loading = ref(false)
 const busy = ref(false)
@@ -59,7 +53,6 @@ const resetContext = () => {
   loading.value = false
   credentials.value = []
   name.value = ''
-  password.value = ''
   message.value = ''
 }
 
@@ -95,7 +88,7 @@ watch(() => [props.active, props.available, props.apiIndex], () => {
 }, { immediate: true, flush: 'sync' })
 
 const add = async () => {
-  if (busy.value || !password.value || !props.available) return
+  if (busy.value || !props.available) return
   busy.value = true
   message.value = ''
   const index = props.apiIndex
@@ -103,9 +96,8 @@ const add = async () => {
   const credentialName = name.value
   let stage = 'options'
   try {
-    const result = await request({ action: 'passkey_register_options', password: password.value }, index)
+    const result = await request({ action: 'passkey_register_options' }, index)
     if (!isCurrent(context)) return
-    password.value = ''
     if (result.error || !result.data?.options || !result.data?.challengeId) throw new Error(result.error || 'options')
     stage = 'device'
     registrationActive = true
@@ -124,7 +116,6 @@ const add = async () => {
   } finally {
     if (isCurrent(context)) {
       registrationActive = false
-      password.value = ''
       busy.value = false
     }
   }
@@ -132,17 +123,13 @@ const add = async () => {
 
 const remove = async (key) => {
   if (busy.value) return
-  if (!password.value) {
-    message.value = props.trans.passkeyPasswordRequired
-    return
-  }
   if (!window.confirm(props.trans.passkeyDeleteConfirm)) return
   const index = props.apiIndex
   const context = contextVersion
   busy.value = true
   message.value = ''
   try {
-    const result = await request({ action: 'passkey_delete', id: key.id, password: password.value }, index)
+    const result = await request({ action: 'passkey_delete', id: key.id }, index)
     if (!isCurrent(context)) return
     if (result.error) throw new Error(result.error)
     await load()
@@ -150,10 +137,7 @@ const remove = async (key) => {
   } catch (_) {
     if (isCurrent(context)) message.value = props.trans.passkeyFailed
   } finally {
-    if (isCurrent(context)) {
-      password.value = ''
-      busy.value = false
-    }
+    if (isCurrent(context)) busy.value = false
   }
 }
 </script>

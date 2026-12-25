@@ -1,5 +1,16 @@
 <template>
-  <div>
+  <div class="admin-ui">
+    <TerminalHeader>
+      <template #brand>
+        <a href="/#/" class="admin-brand" :aria-label="trans.backToDashboard">
+          <img :src="getPublicAssetUrl('files/logo.svg')" alt="">
+          <span>Server Monitor</span>
+        </a>
+      </template>
+      <button v-if="isLoggedIn" class="admin-logout" :title="trans.logout" :aria-label="trans.logout" @click="logout">
+        <AdminIcon name="logout" /> <span>{{ trans.logout }}</span>
+      </button>
+    </TerminalHeader>
     <AdminLogin
       v-if="!isLoggedIn"
       :trans="trans"
@@ -22,94 +33,47 @@
       @api-index-change="handleApiIndexChange"
     />
 
-    <div v-else class="container admin-container" id="admin-content">
-      <TerminalHeader :title="trans.adminPanel" />
+    <div v-else class="admin-shell" id="admin-content">
       <div v-if="adminSiteLoading" class="admin-loading-overlay">
-        <div class="loading-content">
-          <div class="loading-spinner"></div>
-          <div class="loading-text">$ {{ trans.switchingSite }}</div>
-        </div>
+        <div class="loading-text" role="status">{{ trans.switchingSite }}</div>
       </div>
 
-      <div class="main-panel">
-        <div class="panel-header">
-          <div class="panel-title">
-            <span class="prompt">$</span> {{ trans.sudoStatus }}
-          </div>
-          <div class="header-actions">
-            <button @click="refreshServers" class="btn" :disabled="adminSiteLoading">↻ {{ trans.refresh }}</button>
-            <select
-              v-if="isMultipleMode"
-              v-model.number="selectedApiIndex"
-              class="form-select admin-site-select"
-              :disabled="adminSiteLoading"
-              @change="handleAdminApiIndexChange"
-            >
-              <option
-                v-for="(base, index) in apiBases"
-                :key="index"
-                :value="index"
-              >
-                [{{ index }}] {{ base }}
-              </option>
-            </select>
-            <HelpTooltip v-if="isMultipleMode" :text="trans.apiEndpoint" />
-            <button @click="logout" class="btn btn-red">🚪 {{ trans.logout }}</button>
+      <nav class="admin-nav" :aria-label="trans.adminPanel">
+        <div class="admin-nav-title">{{ trans.adminPanel }}</div>
+        <div v-if="isMultipleMode" class="admin-sites">
+          <select v-model.number="selectedApiIndex" class="form-select" :aria-label="trans.apiEndpoint"
+            :disabled="adminSiteLoading" @change="handleAdminApiIndexChange">
+            <option v-for="(base, index) in apiBases" :key="index" :value="index">[{{ index }}] {{ base }}</option>
+          </select>
+        </div>
+        <div class="admin-links">
+          <button v-for="(label, id) in sections" :key="id" :aria-current="activeTab === id ? 'page' : undefined"
+            @click="activeTab = id">
+            <AdminIcon :name="id" :size="18" /> {{ trans[label] }}
+          </button>
+        </div>
+      </nav>
+      <main class="admin-main">
+        <div class="admin-heading">
+          <h1>{{ trans[sections[activeTab]] }}</h1>
+          <div v-if="activeTab === 'servers'" class="admin-actions">
+            <button class="btn" @click="openAutoDiscoveryModal"><AdminIcon name="command" /> {{ trans.autoAdd }}</button>
+            <button class="btn btn-primary" :aria-expanded="showAddServer" @click="showAddServer = !showAddServer">
+              <AdminIcon name="plus" /> {{ trans.addServer }}
+            </button>
           </div>
         </div>
-
-        <div class="stats-grid" id="stats-panel">
-          <div class="stat-card">
-            <div class="stat-main-value" id="stat-total">{{ stats.total }}</div>
-            <div class="stat-label">{{ trans.totalServers }}</div>
-          </div>
-          <div class="stat-card">
-            <div class="stat-main-value" id="stat-online">{{ stats.online }}</div>
-            <div class="stat-label">{{ trans.online }}</div>
-          </div>
-          <div class="stat-card">
-            <div class="stat-main-value" id="stat-offline">{{ stats.offline }}</div>
-            <div class="stat-label">{{ trans.offline }}</div>
-          </div>
-          <div class="stat-card">
-            <div class="stat-main-value" id="stat-avg-cpu">{{ stats.avg_cpu }}%</div>
-            <div class="stat-label">{{ trans.avgCpu }}</div>
+        <div v-if="activeTab === 'servers'" class="admin-stats" id="stats-panel">
+          <div v-for="item in metrics" :key="item.id">
+            <span><AdminIcon :name="item.icon" :class="item.icon" :size="17" /> {{ trans[item.label] }}</span>
+            <strong :id="'stat-' + item.id">{{ stats[item.field] }}{{ item.field === 'avg_cpu' ? '%' : '' }}</strong>
           </div>
         </div>
-      </div>
-
-      <div class="main-panel">
-        <div class="tabs">
-          <button
-            class="tab-btn"
-            :class="{ active: activeTab === 'servers' }"
-            @click="activeTab = 'servers'"
-          >{{ trans.servers }}</button>
-          <button
-            class="tab-btn"
-            :class="{ active: activeTab === 'settings' }"
-            @click="activeTab = 'settings'"
-          >{{ trans.settings }}</button>
-          <button
-            class="tab-btn"
-            :class="{ active: activeTab === 'database' }"
-            @click="activeTab = 'database'"
-          >{{ trans.dbManagement }}</button>
-          <button
-            class="tab-btn"
-            :class="{ active: activeTab === 'themeStore' }"
-            @click="activeTab = 'themeStore'"
-          >{{ trans.themeStore }}</button>
-          <button
-            class="tab-btn"
-            :class="{ active: activeTab === 'donation' }"
-            @click="activeTab = 'donation'"
-          >{{ trans.donation }}</button>
-        </div>
-
         <ServerTable
-          v-model:new-server-name="newServerName"
-          v-model:new-server-group="newServerGroup"
+          :key="selectedApiIndex"
+          :show-add="showAddServer"
+          @cancel-add="showAddServer = false"
+          @refresh="refreshServers"
           :trans="trans"
           :servers="servers"
           :selected-servers="selectedServers"
@@ -122,14 +86,11 @@
           :copied-note-server-id="copiedNoteServerId"
           :copied-spec-key="copiedSpecKey"
           @add-server="addServer"
-          @auto-discovery-cmd="openAutoDiscoveryModal"
           @batch-edit="openBatchEditModal"
           @batch-delete="batchDelete"
-          @toggle-select-all="toggleSelectAll"
           @refresh-cache="refreshServersCache"
-          @select-all="handleSelectAll"
-          @drag-start="handleDragStart"
-          @drop="handleDrop"
+          @select-all="selectedServers = $event"
+          @reorder="reorderServers"
           @toggle-server="toggleServer"
           @copy-note="copyServerNote"
           @copy-spec="copyServerSpec"
@@ -161,7 +122,6 @@
           @upload-favicon="uploadFavicon"
           @send-test-notification="sendTestNotification"
           @query-d1-usage="queryD1Usage"
-          @alert-message="alertMessage = $event"
         />
 
         <DatabasePanel
@@ -180,14 +140,15 @@
           :settings="settings"
           @theme-applied="settings.theme_url = $event"
           @theme-options-applied="handleThemeOptionsApplied"
-          @alert-message="alertMessage = $event"
+          @alert-message="notify"
         />
 
         <DonationPanel
           :trans="trans"
           :active-tab="activeTab"
         />
-      </div>
+        <Footer />
+      </main>
 
       <EditServerModal
         :trans="trans"
@@ -222,7 +183,7 @@
 
           <div class="danger-box mb-4">
             <div class="flex-center-gap-sm mb-2">
-              <span class="danger-icon text-xl">⚠️</span>
+              <AdminIcon name="offline" class="text-red" :size="20" />
               <span class="danger-label">{{ trans.autoUpdateRiskTitle }}</span>
             </div>
             <p class="text-secondary text-sm line-height-1-6">
@@ -329,13 +290,13 @@
       <div id="dbModal" class="modal-overlay" :class="{ active: showDbModal }">
         <div class="modal-dialog">
           <div class="modal-header">
-            <div class="modal-title">$ {{ dbOperation === 'clearHistory' ? 'CLEAR HISTORY' : 'ALTER DATABASE' }}</div>
+            <div class="modal-title">{{ dbOperation === 'clearHistory' ? trans.clearHistory : trans.upgradeDatabase }}</div>
             <button class="modal-close" @click="closeDbModal" :disabled="dbLoading">✕</button>
           </div>
 
           <div v-if="dbOperation === 'clearHistory'" class="mb-4">
             <div class="flex-center-gap-sm mb-3">
-              <span class="danger-icon text-xl">⚠️</span>
+              <AdminIcon name="offline" class="text-red" :size="20" />
               <span class="danger-label">{{ trans.dangerOperation }}</span>
             </div>
             <p class="text-secondary text-sm line-height-1-6">
@@ -344,10 +305,6 @@
           </div>
 
           <div v-if="dbOperation === 'upgrade'" class="mb-4">
-            <div class="flex-center-gap-sm mb-3">
-              <span class="warning-icon text-xl">ℹ️</span>
-              <span style="color: var(--accent-yellow); font-weight: 600;">{{ trans.upgradeDatabase }}</span>
-            </div>
             <p class="text-secondary text-sm line-height-1-6">
               {{ trans.upgradeDesc }}
             </p>
@@ -356,7 +313,7 @@
           <div v-if="dbResult" :class="dbResult.success ? 'warning-box' : 'danger-box'" class="mb-4">
             <div class="flex-center-gap-sm">
               <span :style="{ color: dbResult.success ? 'var(--accent-green)' : 'var(--accent-red)', fontWeight: '600' }">
-                {{ dbResult.success ? '✅' : '❌' }} {{ getMessage(dbResult.message) || (dbResult.success ? trans.operationSuccess : trans.operationFailed) }}
+                <AdminIcon :name="dbResult.success ? 'online' : 'offline'" /> {{ getMessage(dbResult.message) || (dbResult.success ? trans.operationSuccess : trans.operationFailed) }}
               </span>
             </div>
             <div v-if="dbResult.error" class="text-red mt-2">
@@ -381,7 +338,7 @@
       <div v-if="d1UsageResult" id="d1UsageModal" class="modal-overlay active">
         <div class="modal-dialog">
           <div class="modal-header">
-            <div class="modal-title">$ D1, Workers & Durable Objects quota --utc</div>
+            <div class="modal-title">{{ trans.queryD1Quota }} (UTC)</div>
             <button class="modal-close" @click="d1UsageResult = null">✕</button>
           </div>
 
@@ -537,74 +494,11 @@
         </div>
       </div>
 
-      <div v-if="validationError" id="validationErrorModal" class="modal-overlay active">
-        <div class="modal-dialog">
-          <div class="modal-header">
-            <div class="modal-title">$ {{ trans.validationError }}</div>
-            <button class="modal-close" @click="validationError = null">✕</button>
-          </div>
-
-          <div class="danger-box mb-4">
-            <div class="flex-center-gap-sm">
-              <span class="danger-icon text-xl">⚠️</span>
-              <span class="danger-label">{{ validationError }}</span>
-            </div>
-          </div>
-
-          <div class="modal-footer flex-justify-between">
-            <div></div>
-            <button @click="validationError = null" class="btn">{{ trans.close }}</button>
-          </div>
-        </div>
+      <div v-if="notice" class="admin-notice" :role="notice.success ? 'status' : 'alert'">
+        <AdminIcon :name="notice.success ? 'online' : 'offline'" :size="20" />
+        <span>{{ notice.message }}</span>
+        <button type="button" :aria-label="trans.close" @click="notice = null"><AdminIcon name="close" /></button>
       </div>
-
-      <div v-if="saveResult" class="modal-overlay active">
-        <div class="modal-dialog">
-          <div class="modal-header">
-            <div class="modal-title">$ save --result</div>
-            <button class="modal-close" @click="saveResult = null">✕</button>
-          </div>
-
-          <div v-if="saveResult.success" class="success-box mb-4">
-            <div class="flex-center-gap-sm">
-              <span style="color: var(--accent-green); font-weight: 600;">
-                ✅ {{ saveResult.message || trans.saveSuccess }}
-              </span>
-            </div>
-          </div>
-
-          <div v-else class="danger-box mb-4">
-            <div class="flex-center-gap-sm">
-              <span class="danger-label">❌ {{ saveResult.error }}</span>
-            </div>
-          </div>
-
-          <div class="modal-footer flex-justify-between">
-            <div></div>
-            <button @click="saveResult = null" class="btn">{{ trans.close }}</button>
-          </div>
-        </div>
-      </div>
-
-      <div v-if="alertMessage" class="modal-overlay active">
-        <div class="modal-dialog">
-          <div class="modal-header">
-            <div class="modal-title">$ alert</div>
-            <button class="modal-close" @click="alertMessage = null">✕</button>
-          </div>
-
-          <div class="mb-4">
-            <p class="text-secondary text-sm">{{ alertMessage }}</p>
-          </div>
-
-          <div class="modal-footer flex-justify-between">
-            <div></div>
-            <button @click="alertMessage = null" class="btn">{{ trans.close }}</button>
-          </div>
-        </div>
-      </div>
-
-      <Footer />
     </div>
   </div>
 </template>
@@ -613,6 +507,8 @@
 import { ref, computed, onMounted, onScopeDispose, watch, nextTick, inject } from 'vue'
 import { startAuthentication, WebAuthnAbortService } from '@simplewebauthn/browser'
 import { useRoute, useRouter } from 'vue-router'
+import './admin.css'
+import AdminIcon from './components/AdminIcon.vue'
 import TerminalHeader from '../../components/TerminalHeader.vue'
 import Footer from '../../components/Footer.vue'
 import HelpTooltip from '../../components/HelpTooltip.vue'
@@ -630,7 +526,7 @@ import AutoDiscoveryCommandModal from './components/AutoDiscoveryCommandModal.vu
 import { adminApi, login, logout as apiLogout, upgradeDatabase, clearHistory, fetchConfig } from '../../utils/api'
 import { http, DEFAULT_REQUEST_TIMEOUT_MS } from '../../utils/http.js'
 import { createPasskeyLoginOptions } from '../../utils/passkeyLogin.js'
-import { hasMultipleApiBases, getApiBases } from '../../utils/config.js'
+import { hasMultipleApiBases, getApiBases, getPublicAssetUrl } from '../../utils/config.js'
 import { copyTextToClipboard } from '../../utils/clipboard.js'
 import {
   buildAutoDiscoveryInstallCommand,
@@ -969,14 +865,24 @@ const loginForm = ref({ username: '', password: '' })
 const loginError = ref('')
 const loginLoading = ref(false)
 const adminSiteLoading = ref(false)
+const sections = { servers: 'servers', settings: 'settings', database: 'dbManagement', themeStore: 'themeStore', donation: 'donation' }
+const metrics = [
+  { id: 'total', field: 'total', label: 'totalServers', icon: 'servers' },
+  { id: 'online', field: 'online', label: 'online', icon: 'online' },
+  { id: 'offline', field: 'offline', label: 'offline', icon: 'offline' },
+  { id: 'avg-cpu', field: 'avg_cpu', label: 'avgCpu', icon: 'cpu' }
+]
 const activeTab = ref('servers')
+const showAddServer = ref(false)
+watch(activeTab, () => {
+  notice.value = null
+  window.scrollTo(0, 0)
+})
 const servers = ref([])
 const selectedServers = ref([])
 const stats = ref({ total: '-', online: 0, offline: 0, avg_cpu: 0 })
 const groups = ref(['Default'])
 const latestAgentVersion = ref('')
-const newServerName = ref('')
-const newServerGroup = ref('')
 
 const settings = ref({
   site_title: '',
@@ -1198,14 +1104,21 @@ const dbLoading = ref(false)
 const dbResult = ref(null)
 const d1UsageLoading = ref(false)
 const d1UsageResult = ref(null)
-const validationError = ref(null)
-const alertMessage = ref(null)
 const showAutoUpdateWarning = ref(false)
 const autoUpdatePendingEnable = ref(false)
 
 const testNotificationLoading = ref(false)
 
-const saveResult = ref(null)
+const notice = ref(null)
+const notify = (message, success = false) => {
+  notice.value = { message: message || trans.value.operationFailed, success }
+}
+
+watch(notice, (current, _, onCleanup) => {
+  if (!current?.success) return
+  const timer = setTimeout(() => { notice.value = null }, 4000)
+  onCleanup(() => clearTimeout(timer))
+})
 
 const settingsPanelRef = ref(null)
 
@@ -1292,7 +1205,7 @@ const copyServerNote = async (server) => {
   try {
     const copied = await copyTextToClipboard(note)
     if (!copied) {
-      alertMessage.value = trans.value.httpsRequired
+      notify(trans.value.httpsRequired)
       return
     }
     copiedNoteServerId.value = server.id
@@ -1313,7 +1226,7 @@ const copyServerSpec = async ({ key, text } = {}) => {
   try {
     const copied = await copyTextToClipboard(value)
     if (!copied) {
-      alertMessage.value = trans.value.httpsRequired
+      notify(trans.value.httpsRequired)
       return
     }
     copiedSpecKey.value = key
@@ -1474,12 +1387,13 @@ const handleApiIndexChange = async (newIndex) => {
 }
 
 const resetAdminContext = () => {
+  showAddServer.value = false
   selectedServers.value = []
   showEditModal.value = false
   showDeleteModal.value = false
   showCopyModal.value = false
   showDbModal.value = false
-  validationError.value = null
+  notice.value = null
 }
 
 const switchAdminSite = async () => {
@@ -1522,8 +1436,10 @@ const loadLatestAgentVersion = async () => {
 }
 
 const loadSettings = async () => {
+  const apiIndex = selectedApiIndex.value
   try {
     const result = await adminApiForSite({ action: 'get_settings' })
+    if (apiIndex !== selectedApiIndex.value) return result
     if (!result.error) {
       const data = result.data
       const settingsData = data.settings || {}
@@ -1616,46 +1532,44 @@ watch(
   }
 )
 
+const settingsError = (group, message = null) => {
+  settingsPanelRef.value?.showSection(group)
+  if (message) notify(message)
+}
+
 const saveSettings = async () => {
   if (saving.value) return
 
-  validationError.value = null
+  notice.value = null
 
   const jwtSecret = settings.value.jwt_secret
   if (jwtSecret && jwtSecret.length > 0 && jwtSecret.length < 32) {
-    validationError.value = trans.value.jwtSecretMinLength
-    return
+    return settingsError('securitySettings', trans.value.jwtSecretMinLength)
   }
 
   if (jwtSecret && /\s/.test(jwtSecret)) {
-    validationError.value = trans.value.jwtSecretNoWhitespace
-    return
+    return settingsError('securitySettings', trans.value.jwtSecretNoWhitespace)
   }
 
   if (!settings.value.username || settings.value.username.trim().length === 0) {
-    validationError.value = trans.value.usernameRequired
-    return
+    return settingsError('adminLoginSettings', trans.value.usernameRequired)
   }
 
   const frontendWsTimeoutMinutes = Number(settings.value.frontend_ws_timeout_minutes)
   if (!Number.isInteger(frontendWsTimeoutMinutes) || frontendWsTimeoutMinutes < 0 || frontendWsTimeoutMinutes > FRONTEND_WS_TIMEOUT_MINUTES_MAX) {
-    validationError.value = trans.value.invalidFrontendWsTimeoutMinutes
-    return
+    return settingsError('displayOptions', trans.value.invalidFrontendWsTimeoutMinutes)
   }
 
   if (!isValidNotificationTimezone(settings.value.notification_timezone)) {
-    validationError.value = trans.value.invalidNotificationTimezone || 'Notification timezone must be a valid IANA timezone, for example Asia/Shanghai'
-    return
+    return settingsError('notifications', trans.value.invalidNotificationTimezone || 'Notification timezone must be a valid IANA timezone, for example Asia/Shanghai')
   }
 
   if (normalizeExpireNotificationTimeSetting(settings.value.expire_notification_time) !== String(settings.value.expire_notification_time)) {
-    validationError.value = trans.value.invalidExpireNotificationTime || 'Expiration notification time must be an integer from 0 to 23'
-    return
+    return settingsError('notifications', trans.value.invalidExpireNotificationTime || 'Expiration notification time must be an integer from 0 to 23')
   }
 
   if (normalizeExpireReminderSetting(settings.value.expire_reminder) !== String(settings.value.expire_reminder)) {
-    validationError.value = trans.value.invalidExpireReminder || `Expiration reminder must be an integer from 0 to ${EXPIRE_REMINDER_DAYS_MAX} days`
-    return
+    return settingsError('notifications', trans.value.invalidExpireReminder || `Expiration reminder must be an integer from 0 to ${EXPIRE_REMINDER_DAYS_MAX} days`)
   }
 
   const shouldChangePassword = changeAdminPassword.value && (
@@ -1665,66 +1579,52 @@ const saveSettings = async () => {
 
   if (!settings.value.password_configured && !shouldChangePassword) {
     changeAdminPassword.value = true
-    validationError.value = trans.value.passwordRequired
-    return
+    return settingsError('adminLoginSettings', trans.value.passwordRequired)
   }
 
-  if (shouldChangePassword) {
-    if (settings.value.password !== settings.value.confirm_password) {
-      validationError.value = trans.value.passwordMismatch
-      return
-    }
+  if (shouldChangePassword && settings.value.password !== settings.value.confirm_password) {
+    return settingsError('adminLoginSettings', trans.value.passwordMismatch)
   }
 
   if (settings.value.turnstile_enabled || settings.value.turnstile_login_enabled) {
     if (!settings.value.turnstile_site_key || settings.value.turnstile_site_key.trim().length === 0) {
-      validationError.value = trans.value.turnstileSiteKeyRequired
-      return
+      return settingsError('securitySettings', trans.value.turnstileSiteKeyRequired)
     }
     if (!settings.value.turnstile_secret_key || settings.value.turnstile_secret_key.trim().length === 0) {
-      validationError.value = trans.value.turnstileSecretKeyRequired
-      return
+      return settingsError('securitySettings', trans.value.turnstileSecretKeyRequired)
     }
   }
 
   if (isTgNotifyEnabled(settings.value.tg_notify) || isExpireReminderEnabled(settings.value.expire_reminder) || isResourceAlertEnabled(settings.value.resource_alert_rules)) {
     if (isNotificationWebhookEnabled()) {
       if (!settings.value.notification_webhook_url || settings.value.notification_webhook_url.trim().length === 0) {
-        validationError.value = trans.value.notificationWebhookUrlRequired || 'Webhook URL is required'
-        return
+        return settingsError('notifications', trans.value.notificationWebhookUrlRequired || 'Webhook URL is required')
       }
     } else if (!settings.value.tg_bot_token || settings.value.tg_bot_token.trim().length === 0) {
-      validationError.value = trans.value.tgBotTokenRequired
-      return
+      return settingsError('notifications', trans.value.tgBotTokenRequired)
     }
   }
 
   const pingNodeValidation = getPingNodeValidation(settings.value)
   if (!pingNodeValidation.valid) {
-    validationError.value = buildPingNodeError(pingNodeValidation.field)
-    return
+    return settingsError('pingNodes', buildPingNodeError(pingNodeValidation.field))
   }
 
   const themeOptionsResult = parseThemeOptions(settings.value.theme_options)
   if (!themeOptionsResult.valid) {
-    validationError.value = trans.value.invalidThemeOptionsFormat
-    return
+    return settingsError('appearance', trans.value.invalidThemeOptionsFormat)
   }
 
   if (settingsPanelRef.value) {
     const cspStaticValid = settingsPanelRef.value.validateCspField('csp_static')
     const cspApiValid = settingsPanelRef.value.validateCspField('csp_api')
-    if (!cspStaticValid || !cspApiValid) {
-      return
-    }
+    if (!cspStaticValid || !cspApiValid) return settingsError('appearance')
     if (!settingsPanelRef.value.validateSmtpFields()) {
-      validationError.value = trans.value.smtpConfigInvalid || 'SMTP configuration is incomplete, please check the SMTP settings'
-      return
+      return settingsError('notifications', trans.value.smtpConfigInvalid || 'SMTP configuration is incomplete, please check the SMTP settings')
     }
   }
 
   saving.value = true
-  saveResult.value = null
 
   const data = {
     action: 'save_settings',
@@ -1802,17 +1702,17 @@ const saveSettings = async () => {
   try {
     const result = await adminApiForSite(data)
     if (!result.error) {
-      saveResult.value = { success: true }
+      notify(trans.value.saveSuccess, true)
       applyMikusThemeOptions(themeOptionsResult.value)
       clearAdminPasswordInputs()
       changeAdminPassword.value = false
       settings.value.jwt_secret = ''
       loadSettings()
     } else {
-      saveResult.value = { success: false, error: getMessage(result.error) || 'fail' }
+      notify(getMessage(result.error))
     }
   } catch (e) {
-    saveResult.value = { success: false, error: e.message }
+    notify(e.message)
   } finally {
     saving.value = false
   }
@@ -1820,8 +1720,10 @@ const saveSettings = async () => {
 
 
 const loadServers = async (options = {}) => {
+  const apiIndex = selectedApiIndex.value
   try {
     const result = await adminApiForSite(options.refresh ? { action: 'list', refresh: true } : { action: 'list' })
+    if (apiIndex !== selectedApiIndex.value) return result
     if (!result.error) {
       const data = result.data
       servers.value = data.servers || []
@@ -1855,10 +1757,10 @@ const refreshServersCache = async () => {
   try {
     const result = await loadServers({ refresh: true })
     if (result?.error) {
-      alertMessage.value = getMessage(result.error) || result.error || trans.value.operationFailed
+      notify(getMessage(result.error) || result.error || trans.value.operationFailed)
       return
     }
-    alertMessage.value = trans.value.cacheCleared
+    notify(trans.value.cacheCleared, true)
   } finally {
     cacheRefreshing.value = false
   }
@@ -1871,31 +1773,26 @@ const refreshServers = async () => {
   ])
 }
 
-const addServer = async () => {
-  const name = newServerName.value.trim()
+const addServer = async (name, server_group) => {
+  const apiIndex = selectedApiIndex.value
   if (!name) {
-    validationError.value = trans.value.enterServerName
+    notify(trans.value.enterServerName)
     return
   }
 
   try {
-    const result = await adminApiForSite({ action: 'add', name, server_group: newServerGroup.value })
+    const result = await adminApiForSite({ action: 'add', name, server_group })
+    if (apiIndex !== selectedApiIndex.value) return result
     if (!result.error) {
-      saveResult.value = { success: true, message: getMessage(result.data.message) || trans.value.serverAdded }
-      newServerName.value = ''
-      newServerGroup.value = ''
+      notify(getMessage(result.data.message) || trans.value.serverAdded, true)
+      showAddServer.value = false
       loadServers()
     } else {
-      saveResult.value = { success: false, error: getMessage(result.error) || 'Fail' }
+      notify(getMessage(result.error))
     }
   } catch (e) {
-    saveResult.value = { success: false, error: e.message }
+    notify(e.message)
   }
-}
-
-const getInstallCommand = (serverId) => {
-  const HOST = selectedApiBase.value
-  return `curl -sL ${HOST}/install.sh | bash -s install -id=${serverId} -secret='${apiSecret.value}' -url=${HOST}/update`
 }
 
 const resolveServerPingNode = (server, field) => {
@@ -2002,7 +1899,7 @@ const getAutoDiscoveryInstallCommand = () => buildAutoDiscoveryInstallCommand({
 
 const openAutoDiscoveryModal = () => {
   if (!savedAutoDiscovery.value) {
-    alertMessage.value = trans.value.autoAddDisabledTip
+    notify(trans.value.autoAddDisabledTip)
     return
   }
 
@@ -2017,7 +1914,7 @@ const closeAutoDiscoveryModal = () => {
 const copyAutoDiscoveryCmd = async () => {
   const copied = await copyTextToClipboard(getAutoDiscoveryInstallCommand())
   if (!copied) {
-    alertMessage.value = trans.value.httpsRequired
+    notify(trans.value.httpsRequired)
     return
   }
 
@@ -2031,7 +1928,7 @@ const copyCustomCmd = async () => {
   const cmd = getCustomInstallCommand()
   const copied = await copyTextToClipboard(cmd)
   if (!copied) {
-    alertMessage.value = trans.value.httpsRequired
+    notify(trans.value.httpsRequired)
     return
   }
 
@@ -2057,7 +1954,7 @@ const copyUninstallCmd = async () => {
   const cmd = getUninstallCommand()
   const copied = await copyTextToClipboard(cmd)
   if (!copied) {
-    alertMessage.value = trans.value.httpsRequired
+    notify(trans.value.httpsRequired)
     return
   }
 
@@ -2204,11 +2101,11 @@ const buildEditPayloadFromForm = (form) => {
 }
 
 const saveEdit = async () => {
-  validationError.value = null
+  notice.value = null
 
   const pingNodeValidation = getPingNodeValidation(editForm.value)
   if (!pingNodeValidation.valid) {
-    validationError.value = buildPingNodeError(pingNodeValidation.field)
+    notify(buildPingNodeError(pingNodeValidation.field))
     return
   }
 
@@ -2265,15 +2162,15 @@ const saveEdit = async () => {
   try {
     const result = await adminApiForSite(data)
     if (!result.error) {
-      saveResult.value = { success: true, message: getMessage(result.data.message) || trans.value.serverEdited }
+      notify(getMessage(result.data.message) || trans.value.serverEdited, true)
       cancelAutoUpdateWarning()
       showEditModal.value = false
       loadServers()
     } else {
-      saveResult.value = { success: false, error: getMessage(result.error) || 'Fail' }
+      notify(getMessage(result.error))
     }
   } catch (e) {
-    saveResult.value = { success: false, error: e.message }
+    notify(e.message)
   }
 }
 
@@ -2299,20 +2196,20 @@ const confirmDelete = async () => {
   try {
     const result = await adminApiForSite({ action: 'delete', id: deleteServerId.value })
     if (!result.error) {
-      saveResult.value = { success: true, message: getMessage(result.data.message) || trans.value.serverDeleted }
+      notify(getMessage(result.data.message) || trans.value.serverDeleted, true)
       showDeleteModal.value = false
       loadServers()
     } else {
-      saveResult.value = { success: false, error: getMessage(result.error) || 'Fail' }
+      notify(getMessage(result.error))
     }
   } catch (e) {
-    saveResult.value = { success: false, error: e.message }
+    notify(e.message)
   }
 }
 
 const batchDelete = async () => {
   if (selectedServers.value.length === 0) {
-    alertMessage.value = trans.value.selectServers
+    notify(trans.value.selectServers)
     return
   }
   if (!confirm(trans.value.confirmDeleteServers + selectedServers.value.length + trans.value.irreversible)) return
@@ -2320,14 +2217,14 @@ const batchDelete = async () => {
   try {
     const result = await adminApiForSite({ action: 'batch_delete', ids: selectedServers.value })
     if (!result.error) {
-      saveResult.value = { success: true, message: getMessage(result.data.message) || trans.value.serversDeleted }
+      notify(getMessage(result.data.message) || trans.value.serversDeleted, true)
       selectedServers.value = []
       loadServers()
     } else {
-      saveResult.value = { success: false, error: getMessage(result.error) || 'Fail' }
+      notify(getMessage(result.error))
     }
   } catch (e) {
-    saveResult.value = { success: false, error: e.message }
+    notify(e.message)
   }
 }
 
@@ -2345,7 +2242,7 @@ const getCommonBatchValue = (forms, field, fallback) => {
 const openBatchEditModal = () => {
   const selected = getSelectedServerRows()
   if (selected.length === 0) {
-    alertMessage.value = trans.value.selectServersToEdit || trans.value.selectServers
+    notify(trans.value.selectServersToEdit || trans.value.selectServers)
     return
   }
 
@@ -2368,13 +2265,13 @@ const saveBatchEdit = async () => {
 
   const enabledFields = Object.keys(batchEditEnabled.value).filter(field => batchEditEnabled.value[field])
   if (enabledFields.length === 0) {
-    alertMessage.value = trans.value.noBatchEditFields || 'Please select fields to update'
+    notify(trans.value.noBatchEditFields || 'Please select fields to update')
     return
   }
 
   const selected = getSelectedServerRows()
   if (selected.length === 0) {
-    alertMessage.value = trans.value.selectServersToEdit || trans.value.selectServers
+    notify(trans.value.selectServersToEdit || trans.value.selectServers)
     return
   }
 
@@ -2383,7 +2280,7 @@ const saveBatchEdit = async () => {
     if (!ok) return
   }
 
-  validationError.value = null
+  notice.value = null
   batchEditing.value = true
 
   try {
@@ -2395,41 +2292,25 @@ const saveBatchEdit = async () => {
       }
       const built = buildEditPayloadFromForm(form)
       if (built.error) {
-        validationError.value = built.error
+        notify(built.error)
         return
       }
       const result = await adminApiForSite(built.payload)
       if (result.error) {
-        saveResult.value = { success: false, error: getMessage(result.error) || 'Fail' }
+        notify(getMessage(result.error))
         return
       }
       updated += 1
     }
 
-    saveResult.value = {
-      success: true,
-      message: (trans.value.batchEditSuccess || 'Batch edit completed').replace('{count}', updated)
-    }
+    notify((trans.value.batchEditSuccess || 'Batch edit completed').replace('{count}', updated), true)
     selectedServers.value = []
     showBatchEditModal.value = false
     await loadServers()
   } catch (e) {
-    saveResult.value = { success: false, error: e.message }
+    notify(e.message)
   } finally {
     batchEditing.value = false
-  }
-}
-
-const handleSelectAll = (e) => {
-  const checked = e.target.checked
-  selectedServers.value = checked ? servers.value.map(s => s.id) : []
-}
-
-const toggleSelectAll = () => {
-  if (selectedServers.value.length === servers.value.length) {
-    selectedServers.value = []
-  } else {
-    selectedServers.value = servers.value.map(s => s.id)
   }
 }
 
@@ -2442,33 +2323,12 @@ const toggleServer = (id) => {
   }
 }
 
-let draggedRow = null
+const reorderServers = async (sourceId, targetId) => {
+  const orders = servers.value.map(server => String(server.id))
+  const draggedIndex = orders.indexOf(sourceId)
+  const targetIndex = orders.indexOf(targetId)
+  if (draggedIndex < 0 || targetIndex < 0 || draggedIndex === targetIndex) return
 
-const handleDragStart = (e, serverId = null) => {
-  const row = e?.target?.closest?.('.server-row')
-  draggedRow = String(serverId || row?.dataset?.serverId || '')
-  if (e?.dataTransfer) {
-    e.dataTransfer.effectAllowed = 'move'
-  }
-}
-
-const handleDrop = async (e, targetId) => {
-  e?.preventDefault?.()
-  targetId = String(targetId || '')
-  if (!draggedRow || draggedRow === targetId) {
-    draggedRow = null
-    return
-  }
-
-  const rows = Array.from(document.querySelectorAll('#tab-servers .table-wrapper .terminal-table tbody > .server-row[data-server-id]'))
-  const draggedIndex = rows.findIndex(r => r.dataset.serverId === draggedRow)
-  const targetIndex = rows.findIndex(r => r.dataset.serverId === targetId)
-  if (draggedIndex < 0 || targetIndex < 0) {
-    draggedRow = null
-    return
-  }
-
-  const orders = rows.map(r => r.dataset.serverId)
   const [dragged] = orders.splice(draggedIndex, 1)
   orders.splice(targetIndex, 0, dragged)
 
@@ -2480,15 +2340,13 @@ const handleDrop = async (e, targetId) => {
   } catch (e) {
     console.error('[ERROR] Save order failed:', e)
   }
-
-  draggedRow = null
 }
 
 const uploadImageSetting = (e, field) => {
   const file = e.target.files[0]
   if (!file) return
   if (file.size > 800 * 1024) {
-    alertMessage.value = trans.value.imageSizeWarning
+    notify(trans.value.imageSizeWarning)
     return
   }
   const reader = new FileReader()
@@ -2550,7 +2408,7 @@ const queryD1Usage = async () => {
   if (d1UsageLoading.value) return
   d1UsageLoading.value = true
   d1UsageResult.value = null
-  alertMessage.value = null
+  notice.value = null
 
   try {
     const result = await adminApiForSite({
@@ -2561,10 +2419,10 @@ const queryD1Usage = async () => {
     if (!result.error) {
       d1UsageResult.value = result.data
     } else {
-      alertMessage.value = getMessage(result.error) || result.error || trans.value.operationFailed
+      notify(getMessage(result.error) || result.error || trans.value.operationFailed)
     }
   } catch (e) {
-    alertMessage.value = getMessage(e.message) || e.message || trans.value.operationFailed
+    notify(getMessage(e.message) || e.message || trans.value.operationFailed)
   } finally {
     d1UsageLoading.value = false
   }
@@ -2593,12 +2451,12 @@ const sendTestNotification = async () => {
       expire_notification_time: normalizeExpireNotificationTimeSetting(settings.value.expire_notification_time)
     })
     if (!result.error) {
-      alertMessage.value = getMessage(result.data.message) || trans.value.testNotificationSent
+      notify(getMessage(result.data.message) || trans.value.testNotificationSent, true)
     } else {
-      alertMessage.value = getMessage(result.error) || trans.value.testNotificationFailed
+      notify(getMessage(result.error) || trans.value.testNotificationFailed)
     }
   } catch (e) {
-    alertMessage.value = trans.value.testNotificationFailed + ': ' + e.message
+    notify(trans.value.testNotificationFailed + ': ' + e.message)
   } finally {
     testNotificationLoading.value = false
   }

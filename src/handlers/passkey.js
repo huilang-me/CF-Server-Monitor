@@ -9,7 +9,6 @@ import {
   buildUaCookie,
   generateToken,
   getAuthenticatedToken,
-  validateCredentials,
   hasAppPasswordAccess
 } from '../middleware/auth.js';
 import { verifyTurnstileToken } from '../utils/common.js';
@@ -114,7 +113,7 @@ function adminUsername(env, sys) {
 async function registrationSessionHash(request, env, sys) {
   const token = await getAuthenticatedToken(request, env, sys);
   if (!token) return '';
-  // Changing the account credentials invalidates pending password-authorized
+  // Changing the account credentials invalidates pending
   // registrations, even when the existing administrator JWT remains valid.
   const binding = JSON.stringify([token, adminUsername(env, sys), sys?.password || env.API_SECRET]);
   return toB64(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(binding))));
@@ -159,12 +158,6 @@ async function consumeChallenge(db, id, kind, origin, session = '') {
     WHERE id = ? AND kind = ? AND origin = ? AND session_hash = ? AND expires_at >= ?
     RETURNING challenge
   `).bind(id, kind, origin, session, Date.now()).first();
-}
-
-async function verifyCurrentPassword(data, env, sys) {
-  if (typeof data.password !== 'string' || !data.password) return false;
-  const username = adminUsername(env, sys);
-  return (await validateCredentials(username, data.password, env, sys)).valid;
 }
 
 function credentialDescriptorsQuery(db, rpID) {
@@ -281,7 +274,6 @@ async function dispatchPasskeyAction({ request, env, sys, data }) {
   }
 
   if (data.action === 'passkey_register_options') {
-    if (!await verifyCurrentPassword(data, env, sys)) return createBadRequestResponse('invalidCredentials');
     const userName = adminUsername(env, sys);
     const options = await generateRegistrationOptions({
       rpName: 'CF Server Monitor', rpID, userID: new TextEncoder().encode('cfsm-admin'),
@@ -321,7 +313,6 @@ async function dispatchPasskeyAction({ request, env, sys, data }) {
   }
 
   if (data.action === 'passkey_delete') {
-    if (!await verifyCurrentPassword(data, env, sys)) return createBadRequestResponse('invalidCredentials');
     await db.prepare('DELETE FROM passkey_credentials WHERE id = ? AND rp_id = ?').bind(String(data.id || ''), rpID).run();
     return createSuccessResponse({ success: true });
   }
