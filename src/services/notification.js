@@ -1483,6 +1483,7 @@ export async function checkExpiringServers(db, options = {}) {
     const reminderDays = getExpireReminderDays(siteSettings.expire_reminder);
     const shouldNotify = reminderDays > 0 && hasNotificationTarget(siteSettings);
     const renewedServers = [];
+    const renewalUpdates = [];
     const currentDateSerial = getZonedDateSerial(now, siteSettings.notification_timezone);
 
     for (const s of allServers) {
@@ -1492,9 +1493,7 @@ export async function checkExpiringServers(db, options = {}) {
       // 续费时机 = 到期日 - min(提醒天数, 5)，最长提前 5 天
       const renewal = renewExpireDateIfNeeded(s.expire_date, billingCycle, s.auto_renewal, now, Math.min(reminderDays, 5));
       if (renewal.renewed) {
-        await db.prepare(
-          'UPDATE servers SET expire_date = ?, billing_cycle = ? WHERE id = ?'
-        ).bind(renewal.expire_date, billingCycle, s.id).run();
+        renewalUpdates.push({ id: s.id, expire_date: renewal.expire_date, billing_cycle: billingCycle });
         s.expire_date = renewal.expire_date;
         s.billing_cycle = billingCycle;
         renewedServers.push({ name: s.name, expire_date: renewal.expire_date });
@@ -1516,6 +1515,14 @@ export async function checkExpiringServers(db, options = {}) {
       if (days > 0 && days <= reminderDays) {
         expiringServers.push({ name: s.name, expire_date: s.expire_date, days });
       }
+    }
+
+    // 续费写回合并成分片 batch，避免到期集中时逐台 UPDATE 触发子请求上限。
+    for (let offset = 0; offset < renewalUpdates.length; offset += 20) {
+      await db.batch(renewalUpdates.slice(offset, offset + 20).map(update =>
+        db.prepare('UPDATE servers SET expire_date = ?, billing_cycle = ? WHERE id = ?')
+          .bind(update.expire_date, update.billing_cycle, update.id)
+      ));
     }
 
     const messages = getNotificationMessages(siteSettings);

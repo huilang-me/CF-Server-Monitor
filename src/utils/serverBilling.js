@@ -1,4 +1,5 @@
 const BILLING_CYCLES = Object.freeze([
+  { value: 'week', days: 7, labelZh: '周', labelEn: 'Weekly', shortLabelZh: '周', shortLabelEn: 'W' },
   { value: 'month', months: 1, labelZh: '月', labelEn: 'Monthly', shortLabelZh: '月', shortLabelEn: 'M' },
   { value: 'quarter', months: 3, labelZh: '季', labelEn: 'Quarterly', shortLabelZh: '季', shortLabelEn: 'Q' },
   { value: 'half_year', months: 6, labelZh: '半年', labelEn: 'Half-yearly', shortLabelZh: '半年', shortLabelEn: 'HY' },
@@ -6,7 +7,8 @@ const BILLING_CYCLES = Object.freeze([
   { value: 'two_years', months: 24, labelZh: '两年', labelEn: 'Two years', shortLabelZh: '2年', shortLabelEn: '2Y' },
   { value: 'three_years', months: 36, labelZh: '三年', labelEn: 'Three years', shortLabelZh: '3年', shortLabelEn: '3Y' },
   { value: 'four_years', months: 48, labelZh: '四年', labelEn: 'Four years', shortLabelZh: '4年', shortLabelEn: '4Y' },
-  { value: 'five_years', months: 60, labelZh: '五年', labelEn: 'Five years', shortLabelZh: '5年', shortLabelEn: '5Y' }
+  { value: 'five_years', months: 60, labelZh: '五年', labelEn: 'Five years', shortLabelZh: '5年', shortLabelEn: '5Y' },
+  { value: 'thirty_days', days: 30, labelZh: '30天', labelEn: '30 days', shortLabelZh: '30天', shortLabelEn: '30D' }
 ]);
 
 const CURRENCY_OPTIONS = Object.freeze([
@@ -56,6 +58,20 @@ const CYCLE_ALIASES = new Map([
   ['monthly', 'month'],
   ['month', 'month'],
   ['mo', 'month'],
+  ['周', 'week'],
+  ['週', 'week'],
+  ['星期', 'week'],
+  ['week', 'week'],
+  ['weekly', 'week'],
+  ['wk', 'week'],
+  ['7天', 'week'],
+  ['7 days', 'week'],
+  ['30天', 'thirty_days'],
+  ['30日', 'thirty_days'],
+  ['thirty_days', 'thirty_days'],
+  ['30 days', 'thirty_days'],
+  ['30 day', 'thirty_days'],
+  ['30d', 'thirty_days'],
   ['季', 'quarter'],
   ['季度', 'quarter'],
   ['quarter', 'quarter'],
@@ -143,6 +159,8 @@ export function detectBillingCycle(value) {
   const raw = String(value || '').trim().toLowerCase();
   if (!raw) return '';
 
+  if (/30\s*(d|day|days)|30天|30日/i.test(raw)) return 'thirty_days';
+  if (/周|週|星期|week|weekly|wk\b|7\s*(d|day|days)|7天/i.test(raw)) return 'week';
   if (/五年|5\s*(y|yr|yrs|year|years)/i.test(raw)) return 'five_years';
   if (/四年|4\s*(y|yr|yrs|year|years)/i.test(raw)) return 'four_years';
   if (/三年|3\s*(y|yr|yrs|year|years)/i.test(raw)) return 'three_years';
@@ -167,7 +185,7 @@ export function normalizeBillingCycle(value) {
 
 function getBillingCycleOption(value) {
   const normalized = normalizeBillingCycle(value);
-  return BILLING_CYCLES.find(item => item.value === normalized) || BILLING_CYCLES[0];
+  return BILLING_CYCLES.find(item => item.value === normalized) || BILLING_CYCLES.find(item => item.value === 'month');
 }
 
 export function isEnabledFlag(value) {
@@ -210,7 +228,13 @@ function addBillingCycleToDate(dateString, billingCycle) {
   const parsed = parseDateOnly(dateString);
   if (!parsed) return String(dateString || '').trim();
 
-  const monthsToAdd = getBillingCycleOption(billingCycle).months;
+  const option = getBillingCycleOption(billingCycle);
+  if (option.days) {
+    const date = new Date(Date.UTC(parsed.year, parsed.month - 1, parsed.day + option.days));
+    return toDateString(date.getUTCFullYear(), date.getUTCMonth() + 1, date.getUTCDate());
+  }
+
+  const monthsToAdd = option.months;
   const zeroBasedMonth = parsed.month - 1 + monthsToAdd;
   const year = parsed.year + Math.floor(zeroBasedMonth / 12);
   const month = ((zeroBasedMonth % 12) + 12) % 12 + 1;
@@ -235,7 +259,7 @@ export function renewExpireDateIfNeeded(expireDate, billingCycle, autoRenewal, n
   let renewed = false;
   let guard = 0;
 
-  while (nextDate <= renewalDate && guard < 1200) {
+  while (nextDate <= renewalDate && guard < 10000) {
     nextDate = addBillingCycleToDate(nextDate, billingCycle);
     renewed = true;
     guard++;

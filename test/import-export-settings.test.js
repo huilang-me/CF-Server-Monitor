@@ -244,6 +244,32 @@ test('旧版纯服务器数组备份仍然可以导入', async () => {
   assert.equal(row.name, 'HK-01');
 });
 
+test('大批量导入与批量删除使用分片 batch 且不遗漏记录', async () => {
+  await seedSettings({ is_public: 'true' }, {});
+  await db.prepare('DELETE FROM servers').run();
+
+  const servers = Array.from({ length: 25 }, (_, index) => ({
+    id: `aaaaaaaa-bbbb-4ccc-8ddd-${String(index + 1).padStart(12, '0')}`,
+    name: `Bulk-${index + 1}`
+  }));
+
+  const imported = await adminCall({ action: 'import_servers', servers });
+  assert.equal(imported.status, 200);
+  assert.equal(imported.data.imported, 25);
+  assert.equal(imported.data.skipped, 0);
+
+  const rows = await db.prepare('SELECT history_partition_id FROM servers').all();
+  assert.equal(rows.results.length, 25);
+  assert.equal(new Set(rows.results.map(row => row.history_partition_id)).size, 25);
+
+  const deleted = await adminCall({ action: 'batch_delete', ids: servers.map(server => server.id) });
+  assert.equal(deleted.status, 200);
+  assert.equal(deleted.data.success, true);
+
+  const remaining = await db.prepare('SELECT COUNT(*) AS count FROM servers').first();
+  assert.equal(remaining.count, 0);
+});
+
 test('数组里混入 null / 字符串不会 500', async () => {
   await seedSettings({ is_public: 'true' }, {});
 

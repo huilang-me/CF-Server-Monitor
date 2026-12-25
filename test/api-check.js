@@ -155,7 +155,7 @@ async function bootstrap() {
     { name: 'GET /api/ws', method: 'GET', path: '/api/ws', expectedStatus: 426, note: 'WebSocket 仅做 HTTP 探测' },
     { name: 'POST /updateDatabase', method: 'POST', path: '/updateDatabase', expectedStatus: 401 },
     { name: 'POST /clearHistory', method: 'POST', path: '/clearHistory', expectedStatus: 401 },
-    { name: 'GET /__do/health', method: 'GET', path: '/__do/health', expectedStatus: 200 },
+    { name: 'GET /__do/health 未登录', method: 'GET', path: '/__do/health', expectedStatus: 401 },
     { name: 'POST /update 无效 secret', method: 'POST', path: '/update', expectedStatus: 401, body: { id: MOCK_PUBLIC_SERVER_ID, secret: '__invalid__', metrics: {} } },
     { name: 'POST /update 公开服务器上报成功', method: 'POST', path: '/update', expectedStatus: 200, body: { id: MOCK_PUBLIC_SERVER_ID, secret: apiSecret, metrics: buildMockMetrics() }, headers: { 'X-Agent-Version': AGENT_VERSION } },
     { name: 'POST /update 隐藏服务器上报成功', method: 'POST', path: '/update', expectedStatus: 200, body: { id: MOCK_HIDDEN_SERVER_ID, secret: apiSecret, metrics: buildMockMetrics() }, headers: { 'X-Agent-Version': AGENT_VERSION } },
@@ -176,7 +176,8 @@ async function bootstrap() {
     { name: 'GET /api/server 公开服务器（已登录）', method: 'GET', path: `/api/server?id=${encodeURIComponent(MOCK_PUBLIC_SERVER_ID)}`, expectedStatus: 200 },
     { name: 'GET /api/server 隐藏服务器（已登录）', method: 'GET', path: `/api/server?id=${encodeURIComponent(MOCK_HIDDEN_SERVER_ID)}`, expectedStatus: 200 },
     { name: 'GET /api/history/all 公开服务器（已登录）', method: 'GET', path: `/api/history/all?id=${encodeURIComponent(MOCK_PUBLIC_SERVER_ID)}&hours=1`, expectedStatus: 200 },
-    { name: 'GET /api/history/all 隐藏服务器（已登录）', method: 'GET', path: `/api/history/all?id=${encodeURIComponent(MOCK_HIDDEN_SERVER_ID)}&hours=1`, expectedStatus: 200 }
+    { name: 'GET /api/history/all 隐藏服务器（已登录）', method: 'GET', path: `/api/history/all?id=${encodeURIComponent(MOCK_HIDDEN_SERVER_ID)}&hours=1`, expectedStatus: 200 },
+    { name: 'GET /__do/health（已登录）', method: 'GET', path: '/__do/health', expectedStatus: 200 }
   ];
 
   // 后台管理测试用例

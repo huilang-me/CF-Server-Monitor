@@ -1576,7 +1576,7 @@ Header：`X-Turnstile-Token: <token>`（当 `site_options.turnstile_enabled` 或
   "tags": "production,hk",
   "note": "Primary node",
   "price": "30.00",                   // 字符串，保存时自动转换为两位小数；"0" 或 "-1" 表示免费，空白表示未设置
-  "billing_cycle": "month",            // month | quarter | half_year | year | two_years | three_years | four_years | five_years
+  "billing_cycle": "month",            // month | week | thirty_days | quarter | half_year | year | two_years | three_years | four_years | five_years
   "auto_renewal": "0",                 // "0" | "1"
   "currency": "¥",                     // ¥ | $ | € | £ | ₽ | ₣ | ₹ | ₫ | ฿
   "expire_date": "2026-12-31",
@@ -1864,7 +1864,13 @@ UUID 缺失或格式非法时返回 `400 { "error": "invalidServerId", "code": 4
 
 - Method：`GET`
 - Path：`/__do/health`
-- Headers：无需鉴权
+- Headers：需要管理员鉴权（登录 Cookie 或 `Authorization: Bearer <TOKEN>`）
+
+**Response 401**
+
+```json
+{ "error": "Unauthorized", "code": 401 }
+```
 
 **Response 200**
 
@@ -1895,7 +1901,7 @@ UUID 缺失或格式非法时返回 `400 { "error": "invalidServerId", "code": 4
 | `tags`                                        | string             | 逗号分隔标签；编辑时最多保留 12 个，每个最长 32 字符 |
 | `note`                                        | string             | 管理备注；仅管理端 `list` / 导出返回，公共接口会删除 |
 | `price`                                       | string             | 价格金额文本，保存时规范为两位小数；`0` 或 `-1` 表示免费，空白表示未设置 |
-| `billing_cycle`                               | string             | `month` / `quarter` / `half_year` / `year` / `two_years` / `three_years` / `four_years` / `five_years` |
+| `billing_cycle`                               | string             | `month` / `week` / `thirty_days` / `quarter` / `half_year` / `year` / `two_years` / `three_years` / `four_years` / `five_years` |
 | `auto_renewal`                                | string `"0"`/`"1"` | 是否启用自动续费                    |
 | `currency`                                    | string             | 货币符号：`¥` 人民币、`$` 美元、`€` 欧元、`£` 英镑、`₽` 卢布、`₣` 法郎、`₹` 卢比、`₫` 越南盾、`฿` 泰铢 |
 | `expire_date`                                 | string             | 到期日 `YYYY-MM-DD`          |
@@ -2237,7 +2243,8 @@ curl -X POST https://status.example.com/updateDatabase \
 ### 8.14 健康检查
 
 ```bash
-curl https://status.example.com/__do/health
+curl https://status.example.com/__do/health \
+  -H "Authorization: Bearer $TOKEN"
 ```
 
 ### 8.15 WebSocket（使用 wscat / websocat）

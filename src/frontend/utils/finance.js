@@ -61,6 +61,8 @@ const FINANCE_CURRENCY_CONFIG = Object.freeze({
 
 const BILLING_CYCLE_DAYS = Object.freeze({
   month: 30,
+  week: 7,
+  thirty_days: 30,
   quarter: 90,
   half_year: 180,
   year: 365,
@@ -315,7 +317,7 @@ function normalizeServerCurrency(server) {
 function getBillingCycleDays(server) {
   const cycleValue = detectBillingCycle(server?.price) || server?.billing_cycle
   const cycle = getBillingCycleOption(cycleValue)
-  return BILLING_CYCLE_DAYS[cycle.value] || (cycle.months * MONTH_DAYS)
+  return BILLING_CYCLE_DAYS[cycle.value] || cycle.days || (cycle.months * MONTH_DAYS)
 }
 
 function hasFreeTag(server) {

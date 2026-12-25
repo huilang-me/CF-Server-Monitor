@@ -335,6 +335,47 @@ test('dashboard latency history isolates a malformed batch entry to its own serv
   }
 });
 
+test('dashboard latency history drops rows older than a reused server start timestamp', async () => {
+  const miniflare = createMiniflare();
+
+  try {
+    const db = await miniflare.getD1Database('DB');
+    await createHistoryTable(db);
+
+    const partitionId = 4;
+    const now = Date.UTC(2026, 6, 29, 6, 0, 0);
+    const queryStart = now - DASHBOARD_LATENCY_WINDOW_HOURS * 60 * 60 * 1000;
+    const serverStart = queryStart + 60 * 60 * 1000;
+
+    await db.prepare(`
+      INSERT INTO metrics_history (
+        id, timestamp,
+        ping_ct, ping_cu, ping_cm, ping_bd,
+        loss_ct, loss_cu, loss_cm, loss_bd
+      )
+      VALUES
+        ${latencyRow(partitionId, queryStart + 10 * 60_000, 11)},
+        ${latencyRow(partitionId, queryStart + 90 * 60_000, 77)}
+    `).run();
+
+    const history = await getDashboardLatencyHistory(db, [{
+      id: 'server-reused-partition',
+      history_partition_id: partitionId,
+      timestamp: serverStart
+    }], {
+      now,
+      cache: false
+    });
+
+    const window = history.get('server-reused-partition');
+    assert.equal(window.ping.length, DASHBOARD_LATENCY_WINDOW_POINTS);
+    assert.equal(window.ping.some(point => point.ct === 11), false);
+    assert.equal(window.ping.some(point => point.ct === 77), true);
+  } finally {
+    await miniflare.dispose();
+  }
+});
+
 test('dashboard latency history falls back to per-server queries when batch returns a non-array', async () => {
   const miniflare = createMiniflare();
 
