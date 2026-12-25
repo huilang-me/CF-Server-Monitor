@@ -1,172 +1,148 @@
-﻿<template>
+<template>
   <div id="tab-servers" class="tab-content" :class="{ active: activeTab === 'servers' }">
-    <div class="alert alert-info alert-stack">
-      <div class="alert-line">
-        <span>{{ trans.installCommand }}</span>
-        <HelpTooltip>
-          <span>{{ trans.clickToCopy }} <strong>📋</strong> {{ trans.installCommand }}</span>
-        </HelpTooltip>
-      </div>
-    </div>
-
-    <div class="toolbar">
-      <input type="text" v-model="newServerName" class="toolbar-input" :placeholder="'> ' + trans.serverName + '...'">
+    <form v-if="showAdd" class="toolbar" @submit.prevent="$emit('add-server', nameInput.value.trim(), selectedServerGroup ?? customGroup.trim())" @keydown.esc="$emit('cancel-add')">
+      <input ref="nameInput" type="text" class="toolbar-input" required :placeholder="trans.serverName" :aria-label="trans.serverName">
       <div class="toolbar-select-wrapper">
-        <select v-model="selectedServerGroup" class="toolbar-select">
+        <select v-model="selectedServerGroup" class="toolbar-select" :aria-label="trans.group">
           <option v-for="group in serverGroupOptions" :key="group.value" :value="group.value">{{ group.label }}</option>
-          <option :value="CUSTOM_SERVER_GROUP_VALUE">{{ trans.custom || 'Custom' }}</option>
+          <option :value="null">{{ trans.custom }}</option>
         </select>
-        <input
-          v-if="showCustomServerGroup"
-          type="text"
-          v-model="newServerGroup"
-          class="toolbar-select toolbar-custom-input"
-          :placeholder="trans.default || 'Default'"
-        >
-        <button v-if="newServerGroup" @click="newServerGroup = ''" class="toolbar-select-clear" aria-label="Clear">✕</button>
+        <input v-if="selectedServerGroup === null" type="text" v-model="customGroup" class="toolbar-select toolbar-custom-input"
+          :placeholder="trans.group" :aria-label="trans.group">
       </div>
-      <button @click="$emit('add-server')" class="btn btn-primary">+ {{ trans.addServer }}</button>
-      <button @click="$emit('auto-discovery-cmd')" class="btn">🤖 {{ trans.autoAdd }}</button>
-    </div>
+      <button type="submit" class="btn btn-primary">{{ trans.addServer }}</button>
+      <button type="button" class="btn" @click="$emit('cancel-add')">{{ trans.cancel }}</button>
+    </form>
 
-    <div class="batch-actions">
-      <button @click="$emit('batch-edit')" class="btn btn-blue" :disabled="selectedServers.length === 0">✏️ {{ trans.batchEdit }}</button>
-      <button @click="$emit('batch-delete')" class="btn btn-red">🗑 {{ trans.batchDelete }}</button>
-      <button @click="$emit('toggle-select-all')" class="btn">☐ {{ trans.toggleAll }}</button>
-      <button @click="$emit('refresh-cache')" class="btn" :disabled="cacheRefreshing">{{ cacheRefreshing ? '⏳' : '🔄' }} {{ trans.refreshCache }}</button>
-    </div>
-
-    <div class="table-wrapper">
-      <table class="terminal-table">
-        <thead>
-          <tr>
-            <th class="table-center-cell col-width-35">
-              <HelpTooltip :text="trans.dragSort" />
-            </th>
-            <th class="col-width-30"><input type="checkbox" id="select-all" @change="$emit('select-all', $event)" class="checkbox-accent-green"></th>
-            <th>{{ trans.hostname.toUpperCase() }}</th>
-            <th>IP</th>
-            <th>{{ trans.group.toUpperCase() }}</th>
-            <th>{{ trans.tags.toUpperCase() }}</th>
-            <th>{{ trans.note.toUpperCase() }}</th>
-            <th>{{ trans.price.toUpperCase() }}</th>
-            <th>{{ trans.expirationDate.toUpperCase() }}</th>
-            <th>{{ trans.autoRenewal.toUpperCase() }}</th>
-            <th>{{ trans.traffic.toUpperCase() }}</th>
-            <th>{{ trans.agentVersion.toUpperCase() }}</th>
-            <th>{{ trans.status.toUpperCase() }}</th>
-            <th>{{ trans.actions.toUpperCase() }}</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-if="servers.length === 0">
-            <td colspan="14" class="empty-state"><span class="empty-icon">📦</span> {{ trans.noServers }}</td>
-          </tr>
-          <tr
-            v-for="server in servers"
-            :key="server.id"
-            class="server-row"
-            :data-server-id="server.id"
-          >
-            <td
-              class="drag-handle table-center-cell"
-              :aria-label="trans.dragSort"
-              draggable="false"
-              @pointerdown="handlePointerDown($event, server.id)"
-              @pointermove="handlePointerMove"
-              @pointerup="handlePointerUp"
-              @pointercancel="handlePointerCancel"
-            >⋮⋮</td>
-            <td class="table-center-cell"><input type="checkbox" class="server-checkbox" :value="server.id" :checked="selectedServers.includes(server.id)" @change="$emit('toggle-server', server.id)"></td>
-            <td>
-              <div class="server-info">
-                <span v-if="server.region && server.region !== 'xx'" class="country-os-icons">
-                  <img :src="getPublicAssetUrl('flags/' + getFlagRegionCode(server.region) + '.svg')" :alt="server.region" class="flag-img">
-                  <OsIcon :os="server.os" />
-                </span>
-                <span v-else class="country-os-icons">
-                  <span class="flag-fallback">🏳️</span>
-                  <OsIcon :os="server.os" />
-                </span>
-                <a
-                  :href="getServerDetailHref(server)"
-                  class="server-name-link"
-                >{{ server.name }}</a>
-              </div>
-            </td>
-            <td>
-              <div
-                v-if="getServerIpRows(server).length"
-                class="server-ip-list"
-              >
-                <span
-                  v-for="ipItem in getServerIpRows(server)"
-                  :key="ipItem.copyField"
-                  class="server-ip-line"
-                  :class="{ 'spec-copied': isSpecCopied(server, ipItem.copyField) }"
-                  @click.stop="emitCopySpec(server, ipItem.copyField, ipItem.address)"
-                >
-                  <span class="server-ip-value">{{ ipItem.address }}</span>
-                </span>
-              </div>
-              <span v-else>-</span>
-            </td>
-            <td>{{ server.server_group || trans.default }}</td>
-            <td>
-              <div v-if="splitTags(server.tags).length" class="tag-list admin-tag-list">
-                <span v-for="(tag, index) in splitTags(server.tags)" :key="tag" :class="['badge', 'badge-tag', tagColorClass(index)]">{{ tag }}</span>
-              </div>
-              <span v-else>-</span>
-            </td>
-            <td>
-              <span
-                class="note-text"
-                :class="{ 'note-copied': copiedNoteServerId === server.id }"
-                @click.stop="$emit('copy-note', server)"
-              >{{ server.note || '-' }}</span>
-            </td>
-            <td>
-              <span
-                class="spec-text"
-                :class="{ 'spec-copied': isSpecCopied(server, 'price') }"
-                @click.stop="emitCopySpec(server, 'price', formatServerPrice(server))"
-              >{{ formatServerPrice(server) }}</span>
-            </td>
-            <td><span class="date-text">{{ server.expire_date || '-' }}</span></td>
-            <td>
-              <span
-                class="renewal-text"
-              >{{ isServerAutoRenewal(server) ? trans.enabled : trans.disabled }}</span>
-            </td>
-            <td>
-              <span
-                class="spec-text"
-                :class="{ 'spec-copied': isSpecCopied(server, 'traffic_limit') }"
-                @click.stop="emitCopySpec(server, 'traffic_limit', server.traffic_limit ? formatBytes(server.traffic_limit * 1024 * 1024 * 1024) : '')"
-              >{{ server.traffic_limit ? formatBytes(server.traffic_limit * 1024 * 1024 * 1024) : '-' }}</span>
-            </td>
-            <td>
-              <span
-                class="spec-text"
-                :class="[getAgentVersionClass(server.agent_version), { 'spec-copied': isSpecCopied(server, 'agent_version') }]"
-                @click.stop="emitCopySpec(server, 'agent_version', server.agent_version)"
-              >{{ server.agent_version || '●' }}</span>
-            </td>
-            <td>
-              <span :style="{ color: server.is_online ? 'var(--accent-green)' : 'var(--accent-red)' }" class="font-bold">{{ (server.is_online ? '● ' + trans.online : '● ' + trans.offline).toUpperCase() }}</span>
-            </td>
-            <td>
-              <div class="action-group">
-                <div class="action-btns">
-                  <button @click="$emit('copy-cmd', server.id)" class="btn btn-icon btn-green" :aria-label="trans.copy">{{ copiedServerId === server.id ? '✅' : '📋' }}</button>
-                  <button @click="$emit('edit', server)" class="btn btn-icon btn-blue" :aria-label="trans.edit">✏️</button>
-                  <button @click="$emit('delete', server.id)" class="btn btn-icon btn-red" :aria-label="trans.delete">🗑️</button>
-                </div>
-              </div>
-            </td>
-          </tr>
-        </tbody>
-      </table>
+    <div class="server-list">
+      <div class="server-tools">
+        <label class="server-search">
+          <AdminIcon name="search" />
+          <input type="search" v-model="search" class="form-input" :placeholder="searchLabel" :aria-label="searchLabel">
+        </label>
+        <select v-model="status" class="form-select" :aria-label="trans.status">
+          <option value="">{{ trans.status }} / {{ trans.all }}</option>
+          <option value="online">{{ trans.online }}</option>
+          <option value="offline">{{ trans.offline }}</option>
+        </select>
+        <div class="admin-actions">
+          <button class="btn btn-icon" @click="$emit('refresh')" :aria-label="trans.refresh" :title="trans.refresh"><AdminIcon name="refresh" /></button>
+          <button class="btn" @click="$emit('refresh-cache')" :disabled="cacheRefreshing">{{ trans.refreshCache }}</button>
+        </div>
+      </div>
+      <div v-if="selectedServers.length" class="server-batch admin-actions">
+        <strong>{{ selectedServers.length }} / {{ visibleServers.length }}</strong>
+        <button @click="$emit('batch-edit')" class="btn"><AdminIcon name="edit" /> {{ trans.batchEdit }}</button>
+        <button @click="$emit('batch-delete')" class="btn btn-red"><AdminIcon name="remove" /> {{ trans.batchDelete }}</button>
+      </div>
+      <div class="table-wrapper">
+        <table class="terminal-table">
+          <thead>
+            <tr>
+              <th class="compact"><HelpTooltip :text="trans.dragSort" /></th>
+              <th class="compact">
+                <input type="checkbox" id="select-all" :aria-label="trans.selectAll" :disabled="!visibleServers.length"
+                  :checked="!!visibleServers.length && selectedServers.length === visibleServers.length"
+                  :indeterminate="selectedServers.length > 0 && selectedServers.length < visibleServers.length"
+                  @change="$emit('select-all', $event.target.checked ? visibleServers.map(s => s.id) : [])">
+              </th>
+              <th>{{ trans.hostname }}</th>
+              <th>{{ trans.status }}</th>
+              <th class="ip-column">IP</th>
+              <th class="group-column">{{ trans.group }}</th>
+              <th class="tag-column">{{ trans.tags }}</th>
+              <th class="agent-column">{{ trans.agentVersion }}</th>
+              <th class="manage-column">{{ trans.actions }}</th>
+              <th class="compact"></th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-if="!visibleServers.length">
+              <td colspan="10" class="empty-state">
+                <AdminIcon :name="filtered ? 'search' : 'servers'" :size="32" />
+                <strong>{{ filtered ? trans.noData : trans.noServers }}</strong>
+                <button v-if="filtered" class="btn" @click="clearFilters">{{ trans.clear }}</button>
+                <span v-else>{{ trans.installCommand }}</span>
+              </td>
+            </tr>
+            <template v-for="server in visibleServers" :key="server.id">
+              <tr class="server-row" :data-server-id="server.id" :class="{ selected: selectedServers.includes(server.id) }">
+                <td class="compact" :class="{ 'drag-handle': !filtered }" :aria-label="trans.dragSort"
+                  @pointerdown="!filtered && handlePointerDown($event, server.id)"
+                  @pointermove="handlePointerMove" @pointerup="handlePointerUp" @pointercancel="handlePointerCancel">
+                  <svg v-if="!filtered" width="12" height="16" viewBox="0 0 12 16" aria-hidden="true">
+                    <path stroke="currentColor" stroke-width="2.5" stroke-linecap="round" d="M3 3h0m6 0h0M3 8h0m6 0h0M3 13h0m6 0h0"/>
+                  </svg>
+                </td>
+                <td class="compact"><input type="checkbox" class="server-checkbox" :aria-label="server.name" :checked="selectedServers.includes(server.id)" @change="$emit('toggle-server', server.id)"></td>
+                <td>
+                  <div class="server-info">
+                    <img v-if="server.region && server.region !== 'xx'" :src="getPublicAssetUrl('flags/' + getFlagRegionCode(server.region) + '.svg')" :alt="server.region" class="flag-img">
+                    <a :href="getServerDetailHref(server)" class="server-name-link" :title="server.name">{{ server.name }}</a>
+                  </div>
+                </td>
+                <td>
+                  <span class="status-tag" :class="server.is_online ? 'online' : 'offline'">{{ server.is_online ? trans.online : trans.offline }}</span>
+                </td>
+                <td class="ip-column">
+                  <div v-if="getServerIpRows(server).length" class="server-ip-list">
+                    <button v-for="ip in getServerIpRows(server)" :key="ip.copyField" :title="ip.address"
+                      class="spec-text" :class="{ 'spec-copied': isSpecCopied(server, ip.copyField) }"
+                      @click="emitCopySpec(server, ip.copyField, ip.address)">{{ ip.address }}</button>
+                  </div>
+                  <span v-else>&mdash;</span>
+                </td>
+                <td class="group-column">{{ server.server_group || trans.default }}</td>
+                <td class="tag-column">
+                  <div v-if="server.tags" class="tag-list">
+                    <span v-for="tag in splitTags(server.tags)" :key="tag">{{ tag }}</span>
+                  </div>
+                  <span v-else>&mdash;</span>
+                </td>
+                <td class="agent-column">
+                  <div class="server-info">
+                    <OsIcon :os="server.os" />
+                    <button class="spec-text" :class="[getAgentVersionClass(server.agent_version), { 'spec-copied': isSpecCopied(server, 'agent_version') }]"
+                      @click="emitCopySpec(server, 'agent_version', server.agent_version)">{{ server.agent_version || '-' }}</button>
+                  </div>
+                </td>
+                <td class="manage-column">
+                  <div class="admin-actions">
+                    <button @click="$emit('copy-cmd', server.id)" class="btn btn-icon" :title="trans.installCommand" :aria-label="trans.installCommand"><AdminIcon :name="copiedServerId === server.id ? 'check' : 'copy'" /></button>
+                    <button @click="$emit('edit', server)" class="btn btn-icon" :title="trans.edit" :aria-label="trans.edit"><AdminIcon name="edit" /></button>
+                    <button @click="$emit('delete', server.id)" class="btn btn-icon btn-red" :title="trans.delete" :aria-label="trans.delete"><AdminIcon name="remove" /></button>
+                  </div>
+                </td>
+                <td class="compact">
+                  <button class="btn btn-icon expand-server" :aria-label="expanded === server.id ? trans.collapse : trans.expand"
+                    :aria-expanded="expanded === server.id" @click="expanded = expanded === server.id ? null : server.id">
+                    <AdminIcon name="chevron" />
+                  </button>
+                </td>
+              </tr>
+              <tr v-if="expanded === server.id" class="server-more">
+                <td colspan="10">
+                  <dl>
+                    <div v-for="field in details(server)" :key="field.label">
+                      <dt>{{ field.label }}</dt>
+                      <dd>
+                        <button v-if="field.key && field.value" class="spec-text" :class="{ 'spec-copied': isSpecCopied(server, field.key) }"
+                          @click="emitCopySpec(server, field.key, field.value)">{{ field.value }}</button>
+                        <span v-else>{{ field.value || '-' }}</span>
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>{{ trans.note }}</dt>
+                      <dd><button class="note-text" :class="{ 'note-copied': copiedNoteServerId === server.id }"
+                        @click="$emit('copy-note', server)">{{ server.note || '-' }}</button></dd>
+                    </div>
+                  </dl>
+                </td>
+              </tr>
+            </template>
+          </tbody>
+        </table>
+      </div>
     </div>
   </div>
 </template>
@@ -177,10 +153,12 @@ import { getFlagRegionCode, formatBytes } from '../../../utils/api'
 import { getPublicAssetUrl } from '../../../utils/config'
 import { currentLang } from '../../../utils/i18n'
 import { detectBillingCycle, detectCurrencySymbol, getBillingCycleOption, getLocalizedOptionField, isEnabledFlag, isFreePrice, normalizeCurrency, normalizePrice } from '../../../utils/server.js'
+import AdminIcon from './AdminIcon.vue'
 import OsIcon from '../../../components/OsIcon.vue'
 import HelpTooltip from '../../../components/HelpTooltip.vue'
 
 const props = defineProps({
+  showAdd: Boolean,
   trans: { type: Object, required: true },
   servers: { type: Array, default: () => [] },
   selectedServers: { type: Array, default: () => [] },
@@ -194,17 +172,62 @@ const props = defineProps({
   copiedSpecKey: { type: String, default: null }
 })
 
-const newServerName = defineModel('newServerName', { type: String, default: '' })
-const newServerGroup = defineModel('newServerGroup', { type: String, default: '' })
+const selectedServerGroup = ref('')
+const customGroup = ref('')
 
 const emit = defineEmits([
-  'add-server', 'auto-discovery-cmd', 'batch-edit', 'batch-delete', 'toggle-select-all', 'refresh-cache', 'select-all',
-  'drag-start', 'drop', 'toggle-server', 'copy-note',
+  'add-server', 'cancel-add', 'refresh', 'batch-edit', 'batch-delete', 'refresh-cache', 'select-all',
+  'reorder', 'toggle-server', 'copy-note',
   'copy-spec', 'copy-cmd', 'edit', 'delete'
 ])
 
+const nameInput = ref(null)
+const search = ref('')
+const status = ref('')
+const expanded = ref(null)
+const searchLabel = computed(() => [props.trans.serverName, 'IP', props.trans.group, props.trans.tags].join(' / '))
+const filtered = computed(() => !!(search.value.trim() || status.value))
+const visibleServers = computed(() => {
+  const query = search.value.trim().toLowerCase()
+  return props.servers.filter(server => {
+    if (status.value && !!server.is_online !== (status.value === 'online')) return false
+    return !query || [server.name, server.server_group || props.trans.default, server.tags, ...getServerIpRows(server).map(ip => ip.address)]
+      .some(field => String(field || '').toLowerCase().includes(query))
+  })
+})
+const clearFilters = () => {
+  search.value = ''
+  status.value = ''
+}
+watch(() => props.showAdd, open => {
+  if (open) {
+    clearFilters()
+    nameInput.value?.focus()
+  } else {
+    selectedServerGroup.value = ''
+    customGroup.value = ''
+  }
+}, { flush: 'post' })
+watch(visibleServers, rows => {
+  const ids = new Set(rows.map(row => row.id))
+  if (!ids.has(expanded.value)) expanded.value = null
+  const selected = props.selectedServers.filter(id => ids.has(id))
+  if (selected.length !== props.selectedServers.length) emit('select-all', selected)
+})
+
+const details = server => [
+  { label: props.trans.hostname, value: server.name },
+  ...getServerIpRows(server).map(ip => ({ label: ip.copyField === 'ip_v4' ? 'IPv4' : 'IPv6', key: ip.copyField, value: ip.address })),
+  { label: props.trans.group, value: server.server_group || props.trans.default },
+  { label: props.trans.tags, value: server.tags },
+  { label: props.trans.agentVersion, key: 'agent_version', value: server.agent_version },
+  { label: props.trans.price, key: 'price', value: formatServerPrice(server) },
+  { label: props.trans.expirationDate, value: server.expire_date },
+  { label: props.trans.autoRenewal, value: isServerAutoRenewal(server) ? props.trans.enabled : props.trans.disabled },
+  { label: props.trans.traffic, key: 'traffic_limit', value: server.traffic_limit ? formatBytes(server.traffic_limit * 1024 ** 3) : '' }
+]
+
 const POINTER_DRAG_THRESHOLD = 6
-const CUSTOM_SERVER_GROUP_VALUE = '__custom__'
 let pointerDragState = null
 
 const serverGroupOptions = computed(() => {
@@ -219,49 +242,6 @@ const serverGroupOptions = computed(() => {
   }
   return options
 })
-
-const manualCustomServerGroup = ref(false)
-const isKnownServerGroup = (value) => serverGroupOptions.value.some(group => group.value === String(value || '').trim())
-
-const selectedServerGroup = computed({
-  get: () => {
-    const currentGroup = String(newServerGroup.value || '').trim()
-    if (manualCustomServerGroup.value || (!isKnownServerGroup(currentGroup) && currentGroup)) {
-      return CUSTOM_SERVER_GROUP_VALUE
-    }
-    return currentGroup
-  },
-  set: (value) => {
-    if (value === CUSTOM_SERVER_GROUP_VALUE) {
-      manualCustomServerGroup.value = true
-      if (isKnownServerGroup(newServerGroup.value)) {
-        newServerGroup.value = ''
-      }
-      return
-    }
-    manualCustomServerGroup.value = false
-    newServerGroup.value = value
-  }
-})
-
-const showCustomServerGroup = computed(() => selectedServerGroup.value === CUSTOM_SERVER_GROUP_VALUE)
-
-watch(
-  newServerGroup,
-  (value) => {
-    if (!String(value || '').trim() || isKnownServerGroup(value)) {
-      manualCustomServerGroup.value = false
-    }
-  }
-)
-
-const emitDragStart = (event, serverId) => {
-  emit('drag-start', event, serverId)
-}
-
-const emitDrop = (event, serverId) => {
-  emit('drop', event, serverId)
-}
 
 const getServerRow = (target) => target?.closest?.('.server-row') || null
 const getServerRowAtPoint = (clientX, clientY) => {
@@ -294,7 +274,7 @@ const createDragGhost = () => {
   ghostBody.appendChild(rowClone)
   ghostTable.appendChild(ghostBody)
   ghost.appendChild(ghostTable)
-  document.body.appendChild(ghost)
+  row.closest('.admin-ui').appendChild(ghost)
 
   pointerDragState.ghost = ghost
   pointerDragState.ghostOffsetX = pointerDragState.startX - rect.left
@@ -351,7 +331,6 @@ const startPointerDrag = (event) => {
   document.body.classList.add('server-row-drag-active')
   createDragGhost()
   updateDragGhost(event)
-  emitDragStart(event, pointerDragState.serverId)
 }
 
 const handlePointerDown = (event, serverId) => {
@@ -403,9 +382,8 @@ const handlePointerUp = (event) => {
 
   if (pointerDragState.active) {
     event.preventDefault()
-    const targetRow = updatePointerDragTarget(event)
-    const targetId = targetRow?.dataset?.serverId || pointerDragState.targetId
-    emitDrop(event, targetId || pointerDragState.serverId)
+    const targetId = updatePointerDragTarget(event)?.dataset.serverId
+    if (targetId && !filtered.value) emit('reorder', pointerDragState.serverId, targetId)
   }
 
   cleanupPointerDrag()
@@ -413,9 +391,6 @@ const handlePointerUp = (event) => {
 
 const handlePointerCancel = (event) => {
   if (!pointerDragState || event.pointerId !== pointerDragState.pointerId) return
-  if (pointerDragState.active) {
-    emitDrop(event, pointerDragState.serverId)
-  }
   cleanupPointerDrag()
 }
 
@@ -438,7 +413,6 @@ const splitTags = (value) => String(value || '')
   .split(',')
   .map(tag => tag.trim())
   .filter(Boolean)
-const tagColorClass = (index) => `tag-color-${index % 6}`
 const normalizePublicIpValue = (value) => String(value ?? '').trim()
 const isPublicIpAvailable = (value) => {
   const normalized = normalizePublicIpValue(value)

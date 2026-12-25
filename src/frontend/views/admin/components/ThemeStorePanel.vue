@@ -1607,16 +1607,6 @@ a.theme-stars:hover .star-count {
     width: 100%;
   }
 
-  .theme-actions {
-    flex-wrap: nowrap;
-  }
-
-  .theme-actions .btn {
-    flex: 1 1 0;
-    min-width: 0;
-    padding: 6px 4px;
-  }
-
   .theme-custom-form .form-input {
     flex-basis: 100%;
   }
