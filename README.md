@@ -412,7 +412,7 @@ npm run build:github-page
 | OneBot / QQ | `onebot:http://host/send_private_msg?...` 或 `send_group_msg`     | 用户 ID 或群 ID |
 | Bark        | `https://api.day.app/xxxx/` 或 `bark:https://example.com/xxxx/`   | 留空          |
 | Server 酱    | `scx-<uid>-<token>`（Max）、`sctp<uid>t...`（Server酱³）、`SCT...`、`https://sctapi.ftqq.com/<SendKey>.send` 或 `server:https://example.com/<SendKey>.send` | 留空          |
-| WxPusher    | `https://wxpusher.zjiecode.com/api/send/message/[SPT_xxx]/Hello` | 留空          |
+| WxPusher    | 直接填写单个极简推送令牌 `SPT_xxx`，也兼容原有极简推送链接 | 留空          |
 | Gotify      | `https://gotify.example.com/message?token=xxx`                   | 留空          |
 
 ### SMTP 邮件

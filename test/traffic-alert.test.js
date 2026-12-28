@@ -159,6 +159,22 @@ test('首次跨阈值：发一条通知并写入 {u,th,lim}', async () => {
   assert.equal(patches[0].value, writes[0].args[0]);
 });
 
+test('WxPusher HTTP 200 但收件人任务被拒：不写入已通知状态', async t => {
+  const send = t.mock.method(globalThis, 'fetch', async () => Response.json({
+    code: 1000, data: [{ code: 1001 }]
+  }));
+  const { writes, patches } = await run(
+    makeServer(),
+    { net_rx_monthly: 820 * GB, net_tx_monthly: 0 },
+    makeSiteSettings({
+      traffic_alert_threshold: '80', notification_webhook_enabled: 'false', tg_bot_token: 'SPT_example'
+    })
+  );
+  assert.equal(send.mock.callCount(), 1);
+  assert.equal(writes.length, 0);
+  assert.equal(patches.length, 0);
+});
+
 test('同账期已发（th/lim 一致且未回落）：抑制', async () => {
   const used = 820 * GB;
   const state = JSON.stringify({ u: used, th: 80, lim: 1000 });
