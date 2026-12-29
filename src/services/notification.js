@@ -998,6 +998,42 @@ async function sendSmtpNotification(settings, context, formattedMsg) {
   }
 }
 
+const WXPUSHER_MESSAGE_URL = 'https://wxpusher.zjiecode.com/api/send/message/';
+const WXPUSHER_TIMEOUT_MS = 10000;
+
+async function sendWxPusherNotification(target, title, content) {
+  // 兼容原有极简推送链接，只取 SPT，绝不请求用户填写的地址。
+  const spt = target.startsWith(WXPUSHER_MESSAGE_URL)
+    ? target.slice(WXPUSHER_MESSAGE_URL.length).split(/[/?#]/, 1)[0]
+    : target;
+  if (!/^SPT_[A-Za-z0-9_-]+$/.test(spt)) return 'WxPusher 通知失败: 请填写一个有效的 SPT';
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), WXPUSHER_TIMEOUT_MS);
+  try {
+    // 请求可能已被受理，不自动重发，也不向重定向地址转发 SPT。
+    const response = await fetch(WXPUSHER_MESSAGE_URL + 'simple-push', {
+      method: 'POST',
+      redirect: 'error',
+      signal: controller.signal,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ content, summary: title, contentType: 3, spt })
+    });
+    if (response.status !== 200) return `WxPusher 通知失败: HTTP ${response.status}`;
+    const result = await response.json();
+    const accepted = item => item?.code === 1000 && (item.success === undefined || item.success === true);
+    if (!accepted(result)) return 'WxPusher 通知失败: 请求未受理';
+    if (!Array.isArray(result.data) || result.data.length !== 1 || !accepted(result.data[0])) {
+      return 'WxPusher 通知失败: 未确认收件人任务已受理';
+    }
+  } catch {
+    if (controller.signal.aborted) return 'WxPusher 通知超时: 请先检查是否已收到消息';
+    return 'WxPusher 通知失败: 网络异常或响应格式无效';
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
 export async function sendNotification(settings, msg, notificationContext = {}) {
   const context = buildNotificationContext(settings || {}, msg, notificationContext);
   const formattedMsg = formatNotificationMessage(settings || {}, msg, context);
@@ -1015,6 +1051,10 @@ export async function sendNotification(settings, msg, notificationContext = {}) 
   }
 
   if(!settings.tg_bot_token) return;
+  const target = String(settings.tg_bot_token).trim();
+  if (/^SPT_/i.test(target) || /^https?:\/\/wxpusher\.zjiecode\.com(?:[/:?#]|$)/i.test(target)) {
+    return sendWxPusherNotification(target, title, formattedMsg);
+  }
   if (isSmtpNotificationTarget(settings.tg_bot_token)) {
     // SMTP 邮件通知（前缀协议: smtp://...），置于内置渠道分发链最前
     return await sendSmtpNotification(settings, context, formattedMsg);
@@ -1134,24 +1174,6 @@ export async function sendNotification(settings, msg, notificationContext = {}) 
       });
     } catch (e) {
       return "Server酱通知发送失败: " + sanitizeServerChanErrorMessage(e.message, [serverUrl, trimmedToken]);
-    }
-  }else if(settings.tg_bot_token.includes("https://wxpusher.zjiecode.com/api/send/message/SPT_")) {
-    const match = settings.tg_bot_token.match(/\/message\/([^/]+)/);
-    const spt = match ? match[1] : null;
-    if (!spt) return "WxPusher 通知失败: 无法提取 SPT";
-    try {
-      await fetchWithRetry("https://wxpusher.zjiecode.com/api/send/message/simple-push", {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          "content": formattedMsg,
-          "summary": title,
-          "contentType":3,
-          "spt": spt,
-        })
-      });
-    } catch (e) {
-      return "WxPusher通知发送失败: " + e.message;
     }
   }else if(settings.tg_bot_token.includes("/message?token=")) {
     try {

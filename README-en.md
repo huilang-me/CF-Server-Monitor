@@ -413,7 +413,7 @@ Built-in channels are detected from the Bot Token format.
 | OneBot / QQ | `onebot:http://host/send_private_msg?...` or `send_group_msg` | User ID or group ID |
 | Bark | `https://api.day.app/xxxx/` or `bark:https://example.com/xxxx/` | Empty |
 | ServerChan | `scx-<uid>-<token>` (Max), `sctp<uid>t...` (SC3), `SCT...`, `https://sctapi.ftqq.com/<SendKey>.send`, or `server:https://example.com/s/<SendKey>.send` | Empty |
-| WxPusher | `https://wxpusher.zjiecode.com/api/send/message/[SPT_xxx]/Hello` | Empty |
+| WxPusher | One Simple Push Token (`SPT_xxx`) or the existing Simple Push URL | Empty |
 | Gotify | `https://gotify.example.com/message?token=xxx` | Empty |
 
 ### SMTP Email
