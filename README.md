@@ -547,9 +547,9 @@ smtp://<用户名>:<密码>@<host>:<port>?from=<发件人>&to=<收件人1,收件
 
 **关于 `cfsm_ua` Cookie**
 
-- 登录成功时服务端会同时下发 `cfsm_ua`，值为后台设置的自定义 UA，属性为 `HttpOnly; Path=/; SameSite=Lax`，有效期与登录态一致（7 天）。
+- 登录成功时服务端会同时下发 `cfsm_ua`，值为后台设置的自定义 UA，属性为 `HttpOnly; Path=/; SameSite=Lax`，有效期 1 年（不随登录态 7 天过期）。
 - 值会做 URL 编码后写入，`myUa/name` 实际是 `myUa%2Fname`，规则里要匹配**编码后**的形式。
-- 退出登录时一并清除，未登录不会存在；上线本功能前已登录的会话需要重新登录一次才会带上。
+- 退出登录时会一并清除；登录态 7 天过期后未退出登录的浏览器仍会保留 `cfsm_ua` 直到 1 年有效期。上线本功能前已登录的会话需要重新登录一次才会带上。
 
 **注意事项**
 
@@ -626,21 +626,19 @@ curl -fsSL https://raw.githubusercontent.com/huilang-me/cfsm-agent/main/install.
 
 按实例卸载或一次卸载全部实例的命令见上文「多实例安装与管理」（`-instance=NAME` / `--all`），管理后台的删除服务器弹窗也可直接生成并复制对应命令。
 
-旧 Shell / PowerShell 版本已不再维护，下面命令仅用于清理历史 Shell / PowerShell 安装。请按当初安装时使用的系统脚本选择对应卸载命令；如果当前运行的是 Go Agent，请使用上面的 Go 卸载命令。
+旧 Shell / PowerShell 版本已不再维护，历史 Shell / PowerShell 安装脚本（`install.sh` 及 Alpine / OpenWrt / macOS / Synology 变体、`cf-server-monitor.ps1`）已从 Worker 移除，仅保留通用卸载脚本用于清理历史 Shell / PowerShell 安装。如果当前运行的是 Go Agent，请使用上面的 Go 卸载命令。
 
-| 旧版系统脚本 | 卸载命令 |
-| --- | --- |
-| Linux / systemd | `curl -sL https://你的 Worker 域名/install.sh \| bash -s uninstall` |
-| Alpine / OpenRC | `curl -sL https://你的 Worker 域名/install-alpine.sh \| sh -s uninstall` |
-| OpenWrt / procd | `curl -sL https://你的 Worker 域名/install-openwrt.sh \| sh -s uninstall` |
-| macOS | `curl -sL https://你的 Worker 域名/install-mac.sh \| sudo bash -s uninstall` |
-| Synology DSM | `curl -sL https://你的 Worker 域名/install-synology.sh \| bash -s uninstall` |
+Linux / Alpine / OpenWrt / macOS / Synology DSM：
 
-Windows 旧 PowerShell 版本：
+```bash
+curl -sL https://你的 Worker 域名/uninstall.sh | sudo sh -s
+```
+
+Windows 旧 PowerShell 版本（管理员 PowerShell）：
 
 ```powershell
-irm https://你的 Worker 域名/cf-server-monitor.ps1 -OutFile cf-server-monitor.ps1
-powershell -ExecutionPolicy Bypass -File .\cf-server-monitor.ps1 uninstall
+irm https://你的 Worker 域名/uninstall.ps1 -OutFile uninstall.ps1
+powershell -ExecutionPolicy Bypass -File .\uninstall.ps1
 ```
 
 Go 版本和旧 Shell / PowerShell 版本卸载脚本只清理各自安装的服务和文件。如果曾经从 Shell / PowerShell 切换到 Go，或反向切换过，请分别执行对应版本的卸载命令，避免残留旧服务、定时任务或配置文件。

@@ -7,6 +7,7 @@ export const AUTH_COOKIE_NAME = 'cfsm_auth';
 // 注意：它是全员共享的静态值，只能当作降噪标记，不能当作访问凭证。
 export const UA_COOKIE_NAME = 'cfsm_ua';
 export const AUTH_COOKIE_MAX_AGE = 604800;
+export const UA_COOKIE_MAX_AGE = 31536000;
 const TOKEN_QUERY_KEYS = ['token', 'auth_token', 'ws_token'];
 
 async function generateKeyFromSecret(secret) {
@@ -166,7 +167,7 @@ export function buildClearAuthCookie(request) {
 }
 
 // ua 允许分号、逗号、空格等字符，必须编码后再写入 Cookie 头。
-export function buildUaCookie(request, ua, maxAge = AUTH_COOKIE_MAX_AGE) {
+export function buildUaCookie(request, ua, maxAge = UA_COOKIE_MAX_AGE) {
   const value = encodeURIComponent(String(ua ?? '').trim());
   if (!value) return '';
   const secure = new URL(request.url).protocol === 'https:' ? '; Secure' : '';

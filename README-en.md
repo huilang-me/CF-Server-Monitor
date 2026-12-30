@@ -548,9 +548,9 @@ When scanners keep hitting the monitor domain, every request still counts agains
 
 **About the `cfsm_ua` cookie**
 
-- A successful login sets `cfsm_ua` alongside `cfsm_auth`. Its value is the custom UA from the admin panel, with `HttpOnly; Path=/; SameSite=Lax`, and it expires together with the login (7 days).
+- A successful login sets `cfsm_ua` alongside `cfsm_auth`. Its value is the custom UA from the admin panel, with `HttpOnly; Path=/; SameSite=Lax`, and it is valid for 1 year (it does not expire with the 7-day login session).
 - The value is URL-encoded, so `myUa/name` is stored as `myUa%2Fname`; match the **encoded** form in the rule.
-- Logout clears it, and it never exists while logged out. Sessions created before this feature was deployed need to log in once more.
+- Logout clears it; if the 7-day login session expires without logging out, the browser keeps `cfsm_ua` until its 1-year expiry. Sessions created before this feature was deployed need to log in once more.
 
 **Notes**
 
@@ -627,21 +627,19 @@ curl -fsSL https://raw.githubusercontent.com/huilang-me/cfsm-agent/main/install.
 
 See "Multiple Instances" above for uninstalling a single instance or all instances (`-instance=NAME` / `--all`). The admin delete-server dialog can also generate and copy the matching command.
 
-The legacy Shell / PowerShell Agent is no longer maintained. The commands below are only for cleaning up historical Shell / PowerShell installations. Use the script that matches the system script used during the original install. If the current Agent is the Go Agent, use the Go uninstall command above.
+The legacy Shell / PowerShell Agent is no longer maintained. The historical Shell / PowerShell install scripts (`install.sh` and its Alpine / OpenWrt / macOS / Synology variants, plus `cf-server-monitor.ps1`) have been removed from the Worker; only the unified uninstall scripts remain for cleaning up historical Shell / PowerShell installations. If the current Agent is the Go Agent, use the Go uninstall command above.
 
-| Legacy system script | Uninstall command |
-| --- | --- |
-| Linux / systemd | `curl -sL https://your-worker-domain/install.sh \| bash -s uninstall` |
-| Alpine / OpenRC | `curl -sL https://your-worker-domain/install-alpine.sh \| sh -s uninstall` |
-| OpenWrt / procd | `curl -sL https://your-worker-domain/install-openwrt.sh \| sh -s uninstall` |
-| macOS | `curl -sL https://your-worker-domain/install-mac.sh \| sudo bash -s uninstall` |
-| Synology DSM | `curl -sL https://your-worker-domain/install-synology.sh \| bash -s uninstall` |
+Linux / Alpine / OpenWrt / macOS / Synology DSM:
 
-Legacy Windows PowerShell Agent:
+```bash
+curl -sL https://your-worker-domain/uninstall.sh | sudo sh -s
+```
+
+Legacy Windows PowerShell Agent (administrator PowerShell):
 
 ```powershell
-irm https://your-worker-domain/cf-server-monitor.ps1 -OutFile cf-server-monitor.ps1
-powershell -ExecutionPolicy Bypass -File .\cf-server-monitor.ps1 uninstall
+irm https://your-worker-domain/uninstall.ps1 -OutFile uninstall.ps1
+powershell -ExecutionPolicy Bypass -File .\uninstall.ps1
 ```
 
 Go and legacy Shell / PowerShell uninstallers only remove the services and files they created. If you switched from Shell / PowerShell to Go, or the other way around, run the matching uninstaller for each version to avoid leftover services, scheduled tasks, or configuration files.

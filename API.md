@@ -238,7 +238,7 @@ CORS_ALLOWED_ORIGINS=https://status.example.com,https://admin.example.com
 
 ### 1.1 `POST /update` - 指标上报（Agent 入口）
 
-> **调用方**：服务器侧探针（[Bash install.sh](./public/install.sh) / [Windows cf-server-monitor.ps1](./public/cf-server-monitor.ps1)）。~~旧链接使用 `../public` 且指向不存在的 `.pyw` 文件。~~（2026-07-26 修订）
+> **调用方**：服务器侧探针（[cfsm-agent](https://github.com/huilang-me/cfsm-agent)）。~~旧链接使用 `../public` 且指向不存在的 `.pyw` 文件。~~（2026-07-26 修订）
 > **鉴权**：`secret` 字段 == `env.API_SECRET`
 > **Turnstile**：不参与
 
