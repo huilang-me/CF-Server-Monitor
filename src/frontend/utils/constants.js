@@ -21,7 +21,7 @@ export const HISTORY = {
 }
 
 export const LATENCY_WINDOW = {
-  POINTS: 20,
+  POINTS: 24,
   HOURS: 2
 }
 

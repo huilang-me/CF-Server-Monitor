@@ -10,9 +10,10 @@ export const JWT_SECRET_MIN_LENGTH = 32;
 export const SERVER_DETAIL_CACHE_MAX_ENTRIES = 1000;
 export const METRICS_HISTORY_CACHE_MAX_ENTRIES = 200;
 
-// 首页三网延迟/丢包小窗口：影响 /api/servers 的 servers[].ping/loss 抽样，并通过 /api/config 暴露给主题。
-export const DASHBOARD_LATENCY_WINDOW_POINTS = 20;
+// 首页三网延迟/丢包小窗口：按 5 分钟整点对齐分桶（2 小时共 24 格），影响 /api/servers 的 servers[].ping/loss 抽样，并通过 /api/config 暴露给主题。
+export const DASHBOARD_LATENCY_WINDOW_POINTS = 24;
 export const DASHBOARD_LATENCY_WINDOW_HOURS = 2;
+export const DASHBOARD_LATENCY_WINDOW_INTERVAL_MS = 5 * 60 * 1000;
 export const DASHBOARD_LATENCY_WINDOW_CACHE_TTL_MS = 5 * 60 * 1000;
 export const DASHBOARD_LATENCY_WINDOW_CACHE_MAX_SERVERS = 1000;
 export const DASHBOARD_LATENCY_WINDOW_BATCH_SIZE = 20;

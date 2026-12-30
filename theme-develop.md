@@ -202,7 +202,7 @@ Headers: (可选) Authorization: Bearer <jwt>, X-Turnstile-Token / X-Turnstile-V
   "turnstile_verified": null,
   "frontend_ws_timeout_minutes": 20,
   "long_history_points": 120,
-  "latency_window": { "points": 20, "hours": 2 }
+  "latency_window": { "points": 24, "hours": 2 }
 }
 ```
 
@@ -444,7 +444,7 @@ Headers: (按需) Authorization, X-Turnstile-Token/Verified
 
 `tags` 为英文逗号分隔字符串。`note` 属于管理端内部字段，不从 dashboard 公共接口返回。`disk` 为可选磁盘 IO 指标对象：`read_bps` / `write_bps` 单位为 B/s，`read_iops` / `write_iops` 为 IOPS，`await_ms` 为毫秒，`util` 为百分比；无磁盘 IO 数据或 6 个子字段全为 0 时，API / WebSocket 不返回该对象，主题不应展示依赖磁盘 IO 的图表。`latestReportUpdates` 与 `/api/servers` 同名字段形状一致，REST 样本统一为 `{ ts, data }` 并按探针批量采样包透传；内置探针默认只在普通采样点上报 `cpu`、`ram_total`、`ram_used`、`swap_total`、`swap_used`、`net_in_speed`、`net_out_speed`，每次报告最后一个样本可能额外携带 `disk` 等报告级字段；回放状态保留约 5 分钟，允许为空数组。GPU 信息统一使用 `gpu_info`；上报和 WebSocket 实时数据为 `[{ id, name, info }]` 数组，历史/详情 REST 响应中为同结构的 JSON 字符串。
 
-`ping` / `loss` 窗口数组仅在 `/api/servers` 的 `servers[]` 中返回，`/api/server` 详情接口不返回新增窗口数组。主题可从 `/api/config` 的 `latency_window` 读取当前窗口参数。只有后台开启三网详情时才会查询窗口数据；关闭时后端仍返回 `ping: []` / `loss: []`，主题不应展示三网小图。开启后，窗口从 D1 历史表最近 2 小时按时间范围抽样，最多 20 个真实样本点，点格式为 `{ ts, ct, cu, cm, bd }`，其中 `ct` / `cu` / `cm` / `bd` 分别对应不同探测线路。时间间隔目标约 6 分钟，但 `ts` 保留真实上报时间，不会强制对齐为等差序列；历史不足、上报中断或某个时间段无数据时不会用最近点补齐，数组可能少于 20 个。该 D1 抽样结果在当前 Worker isolate 内缓存约 5 分钟，缓存不跨 isolate 共享。
+`ping` / `loss` 窗口数组仅在 `/api/servers` 的 `servers[]` 中返回，`/api/server` 详情接口不返回新增窗口数组。主题可从 `/api/config` 的 `latency_window` 读取当前窗口参数。只有后台开启三网详情时才会查询窗口数据；关闭时后端仍返回 `ping: []` / `loss: []`，主题不应展示三网小图。开启后，窗口从 D1 历史表最近 2 小时按 5 分钟整点对齐分桶抽样，共 24 个时间桶，点格式为 `{ ts, ct, cu, cm, bd }`，其中 `ct` / `cu` / `cm` / `bd` 分别对应不同探测线路，`ts` 为对应 5 分钟整点时间戳（如 `:00`、`:05`、`:10`）；历史不足、上报中断或某个时间段无数据时，该桶保留整点时间戳且指标为空，不会用最近点补齐。该 D1 抽样结果在当前 Worker isolate 内缓存约 5 分钟，缓存不跨 isolate 共享。
 
 **失败返回**：
 

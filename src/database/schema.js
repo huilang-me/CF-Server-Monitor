@@ -15,6 +15,7 @@ import {
   DASHBOARD_LATENCY_WINDOW_CACHE_MAX_SERVERS,
   DASHBOARD_LATENCY_WINDOW_CACHE_TTL_MS,
   DASHBOARD_LATENCY_WINDOW_HOURS,
+  DASHBOARD_LATENCY_WINDOW_INTERVAL_MS,
   DASHBOARD_LATENCY_WINDOW_POINTS,
   DASHBOARD_LATENCY_WINDOW_BATCH_SIZE
 } from '../utils/config.js';
@@ -407,6 +408,17 @@ function normalizeDashboardLatencyWindow(sampleRows, { queryStart, intervalMs, p
   return normalizeDashboardLatencyRows(rows, { includeEmpty: true });
 }
 
+function resolveDashboardLatencyRange(now, points) {
+  const totalWindowMs = DASHBOARD_LATENCY_WINDOW_HOURS * 60 * 60 * 1000;
+  const intervalMs = points === DASHBOARD_LATENCY_WINDOW_POINTS
+    ? DASHBOARD_LATENCY_WINDOW_INTERVAL_MS
+    : Math.max(10_000, Math.floor(totalWindowMs / points / 1000) * 1000);
+  const latestBucketStart = Math.floor((now - 1) / intervalMs) * intervalMs;
+  const queryStart = latestBucketStart - (points - 1) * intervalMs;
+  const queryEnd = Math.min(Math.floor(now / 1000) * 1000 + 1000, latestBucketStart + intervalMs);
+  return { queryStart, queryEnd, intervalMs };
+}
+
 export async function getDashboardLatencyHistory(db, servers, options = {}) {
   const serverList = Array.isArray(servers) ? servers : [];
   const serverIds = serverList.map(server => String(server?.id || '').trim()).filter(Boolean);
@@ -438,19 +450,16 @@ export async function getDashboardLatencyHistory(db, servers, options = {}) {
   const points = Number.isInteger(options.points) && options.points > 0
     ? options.points
     : DASHBOARD_LATENCY_WINDOW_POINTS;
-  const queryEnd = Math.floor(now / 1000) * 1000 + 1000;
-  const cutoff = now - DASHBOARD_LATENCY_WINDOW_HOURS * 60 * 60 * 1000;
+  const { queryStart, queryEnd, intervalMs } = resolveDashboardLatencyRange(now, points);
   const columns = DASHBOARD_LATENCY_COLUMNS.join(', ');
 
   const nowDate = new Date(now);
   const day = nowDate.getUTCDay();
   const thisSunday = new Date(Date.UTC(nowDate.getUTCFullYear(), nowDate.getUTCMonth(), nowDate.getUTCDate() - day));
-  const oldTableExists = cutoff < thisSunday.getTime() && !!await db.prepare(
+  const oldTableExists = queryStart < thisSunday.getTime() && !!await db.prepare(
     `SELECT name FROM sqlite_master WHERE type='table' AND name='metrics_history_old'`
   ).first();
 
-  const queryStart = cutoff;
-  const intervalMs = Math.max(10_000, Math.ceil((queryEnd - queryStart) / points));
   const firstRangeEnd = Math.min(queryEnd, queryStart + intervalMs);
   const items = [];
 

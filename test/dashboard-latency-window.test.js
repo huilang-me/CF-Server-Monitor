@@ -6,6 +6,7 @@ import { getDashboardLatencyHistory } from '../src/database/schema.js';
 import { buildHistoryId } from '../src/database/indexOptimization.js';
 import {
   DASHBOARD_LATENCY_WINDOW_HOURS,
+  DASHBOARD_LATENCY_WINDOW_INTERVAL_MS,
   DASHBOARD_LATENCY_WINDOW_POINTS,
   DASHBOARD_LATENCY_WINDOW_BATCH_SIZE
 } from '../src/utils/config.js';
@@ -47,7 +48,7 @@ function latencyRow(partitionId, timestamp, value) {
   return `(${buildHistoryId(partitionId, timestamp)}, ${timestamp}, ${value}, ${value + 1}, ${value + 2}, ${value + 3}, ${value % 10}, ${(value + 1) % 10}, ${(value + 2) % 10}, ${(value + 3) % 10})`;
 }
 
-test('dashboard latency history samples two hours from D1 into at most 20 real points', async () => {
+test('dashboard latency history samples two hours from D1 into 24 5-minute aligned points', async () => {
   const miniflare = createMiniflare();
 
   try {
@@ -80,9 +81,12 @@ test('dashboard latency history samples two hours from D1 into at most 20 real p
     });
 
     const window = history.get('server-1');
-    assert.equal(window.ping.length, 20);
-    assert.equal(window.loss.length, 20);
-    assert.equal(new Set(window.ping.map(point => point.ts)).size, 20);
+    assert.equal(window.ping.length, 24);
+    assert.equal(window.loss.length, 24);
+    assert.equal(new Set(window.ping.map(point => point.ts)).size, 24);
+    assert.equal(window.ping[0].ts, start);
+    assert.equal(window.ping.at(-1).ts, start + 23 * DASHBOARD_LATENCY_WINDOW_INTERVAL_MS);
+    assert.equal(window.ping.every(point => point.ts % DASHBOARD_LATENCY_WINDOW_INTERVAL_MS === 0), true);
     assert.equal(window.ping.every(point => point.ct >= 20), true);
     assert.equal(window.loss.every(point => point.ct >= 0 && point.ct <= 100), true);
   } finally {
@@ -91,8 +95,57 @@ test('dashboard latency history samples two hours from D1 into at most 20 real p
 });
 
 test('dashboard latency window config exposes the public contract', () => {
-  assert.equal(DASHBOARD_LATENCY_WINDOW_POINTS, 20);
+  assert.equal(DASHBOARD_LATENCY_WINDOW_POINTS, 24);
   assert.equal(DASHBOARD_LATENCY_WINDOW_HOURS, 2);
+  assert.equal(DASHBOARD_LATENCY_WINDOW_INTERVAL_MS, 5 * 60 * 1000);
+});
+
+test('dashboard latency history aligns non-boundary timestamps to 5-minute clock buckets', async () => {
+  const miniflare = createMiniflare();
+
+  try {
+    const db = await miniflare.getD1Database('DB');
+    await createHistoryTable(db);
+
+    const partitionId = 9;
+    const now = Date.UTC(2026, 6, 29, 14, 38, 17);
+    const expectedStart = Date.UTC(2026, 6, 29, 12, 40, 0);
+    const expectedEnd = Date.UTC(2026, 6, 29, 14, 35, 0);
+
+    await db.prepare(`
+      INSERT INTO metrics_history (
+        id, timestamp,
+        ping_ct, ping_cu, ping_cm, ping_bd,
+        loss_ct, loss_cu, loss_cm, loss_bd
+      )
+      VALUES
+        ${latencyRow(partitionId, Date.UTC(2026, 6, 29, 12, 41, 30), 25)},
+        ${latencyRow(partitionId, Date.UTC(2026, 6, 29, 14, 34, 59), 44)},
+        ${latencyRow(partitionId, Date.UTC(2026, 6, 29, 14, 36, 12), 55)}
+    `).run();
+
+    const history = await getDashboardLatencyHistory(db, [{
+      id: 'server-aligned',
+      history_partition_id: partitionId,
+      timestamp: expectedStart
+    }], {
+      now,
+      cache: false
+    });
+
+    const window = history.get('server-aligned');
+    assert.equal(window.ping.length, 24);
+    assert.equal(window.ping[0].ts, expectedStart);
+    assert.equal(window.ping.at(-1).ts, expectedEnd);
+    for (let index = 0; index < window.ping.length; index++) {
+      assert.equal(window.ping[index].ts, expectedStart + index * DASHBOARD_LATENCY_WINDOW_INTERVAL_MS);
+    }
+    assert.equal(window.ping[0].ct, 25);
+    assert.equal(window.ping[22].ct, 44);
+    assert.equal(window.ping[23].ct, 55);
+  } finally {
+    await miniflare.dispose();
+  }
 });
 
 test('dashboard latency history preserves empty buckets inside the window', async () => {
@@ -104,10 +157,10 @@ test('dashboard latency history preserves empty buckets inside the window', asyn
 
     const partitionId = 3;
     const now = Date.UTC(2026, 6, 29, 4, 0, 0);
-    const queryStart = now - DASHBOARD_LATENCY_WINDOW_HOURS * 60 * 60 * 1000;
-    const queryEnd = Math.floor(now / 1000) * 1000 + 1000;
-    const intervalMs = Math.max(10_000, Math.ceil((queryEnd - queryStart) / DASHBOARD_LATENCY_WINDOW_POINTS));
+    const intervalMs = DASHBOARD_LATENCY_WINDOW_INTERVAL_MS;
+    const queryStart = now - DASHBOARD_LATENCY_WINDOW_POINTS * intervalMs;
     const slotTimestamp = index => queryStart + index * intervalMs + 1000;
+    const lastIndex = DASHBOARD_LATENCY_WINDOW_POINTS - 1;
 
     await db.prepare(`
       INSERT INTO metrics_history (
@@ -118,7 +171,7 @@ test('dashboard latency history preserves empty buckets inside the window', asyn
       VALUES
         ${latencyRow(partitionId, slotTimestamp(0), 20)},
         ${latencyRow(partitionId, slotTimestamp(5), 50)},
-        ${latencyRow(partitionId, slotTimestamp(19), 90)}
+        ${latencyRow(partitionId, slotTimestamp(lastIndex), 90)}
     `).run();
 
     const history = await getDashboardLatencyHistory(db, [{
@@ -137,7 +190,7 @@ test('dashboard latency history preserves empty buckets inside the window', asyn
     assert.equal(window.ping[1].ct, undefined);
     assert.equal(window.ping[5].ct, 50);
     assert.equal(window.ping[6].ct, undefined);
-    assert.equal(window.ping[19].ct, 90);
+    assert.equal(window.ping[lastIndex].ct, 90);
     assert.equal(window.loss[1].ct, undefined);
     assert.equal(window.ping[5].ts, queryStart + 5 * intervalMs);
   } finally {
@@ -190,7 +243,9 @@ test('dashboard latency history cache is reused for five minutes per server', as
     const refreshed = await getDashboardLatencyHistory(db, [server], {
       now: start + 6 * 60_000
     });
-    assert.equal(refreshed.get('server-cache').ping.at(-1).ct, 90);
+    assert.equal(refreshed.get('server-cache').ping.at(-2).ts, start);
+    assert.equal(refreshed.get('server-cache').ping.at(-2).ct, 90);
+    assert.equal(refreshed.get('server-cache').ping.at(-1).ts, start + DASHBOARD_LATENCY_WINDOW_INTERVAL_MS);
   } finally {
     await miniflare.dispose();
   }
