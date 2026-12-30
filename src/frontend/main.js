@@ -302,6 +302,13 @@ async function initApp() {
   const isMultipleMode = hasMultipleApiBases()
   const currentHash = window.location.hash || ''
   const isAdmin = isAdminPath() || currentHash.startsWith('#admin') || currentHash.startsWith('#/admin')
+  const loading = document.getElementById('loading')
+  if (isAdmin) {
+    loading?.classList.add('admin-startup')
+    applyDefaultTheme('auto')
+  } else {
+    loading?.querySelector('.loading-content')?.removeAttribute('hidden')
+  }
 
   // 多站模式公开页面：一次 getAll 获取所有站点配置，检查 Turnstile key 是否可共享。
   let config
@@ -352,7 +359,7 @@ async function initApp() {
 
   applyDefaultTheme(config?.preferred_theme)
   await applyDefaultLanguage(config?.default_language)
-  applyStartupThemeOptions(config)
+  if (!isAdmin) applyStartupThemeOptions(config)
 
   // 仅全局模式需要在启动时验证 Turnstile；登录模式在 Admin 页面的登录表单中验证
   if (config.turnstile_enabled) {
@@ -370,16 +377,13 @@ async function initApp() {
   const app = createApp(App)
   app.provide('appConfig', config || {})
   app.use(router)
+  if (isAdmin) await router.isReady()
   app.mount('#app').$nextTick(() => {
     if (!isAdmin && !config.is_public && !config.authorization) {
       window.location.replace(ADMIN_ENTRY_URL)
     }
-    const loading = document.getElementById('loading')
-    if (loading) {
-      setTimeout(() => {
-        loading.remove()
-      }, 1000)
-    }
+    if (isAdmin) loading?.remove()
+    else if (loading) setTimeout(() => loading.remove(), 1000)
   })
 }
 

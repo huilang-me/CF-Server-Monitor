@@ -2,7 +2,7 @@
   <div id="login-overlay" class="login-overlay">
     <div class="login-container">
       <div class="login-header">
-        <div class="login-icon">🔐</div>
+        <h2 class="login-title">{{ trans.adminPanel }}</h2>
       </div>
       <form @submit.prevent="$emit('login')">
         <div v-if="isMultipleMode" class="login-form-group">
@@ -18,15 +18,15 @@
           </select>
         </div>
         <div class="login-form-group">
-          <label class="login-label">{{ trans.username }}</label>
-          <input type="text" name="username" autocomplete="username" v-model="loginForm.username" required class="login-input" placeholder="admin">
+          <label class="login-label" for="login-user">{{ trans.username }}</label>
+          <input type="text" id="login-user" name="username" autocomplete="username" v-model="loginForm.username" required class="login-input" placeholder="admin">
         </div>
         <div class="login-form-group last">
-          <label class="login-label">{{ trans.password }}</label>
+          <label class="login-label" for="login-password">{{ trans.password }}</label>
           <div class="password-input-wrapper">
-            <input :type="passwordVisible.login ? 'text' : 'password'" name="password" autocomplete="current-password" v-model="loginForm.password" required class="login-input">
-            <button type="button" class="password-toggle" @click="$emit('toggle-password', 'login')">
-              {{ passwordVisible.login ? '🙈' : '👁️' }}
+            <input :type="passwordVisible.login ? 'text' : 'password'" id="login-password" name="password" autocomplete="current-password" v-model="loginForm.password" required class="login-input">
+            <button type="button" class="password-toggle" :aria-label="trans.password" :aria-pressed="passwordVisible.login" @click="$emit('toggle-password', 'login')">
+              <AdminIcon :name="passwordVisible.login ? 'eyeOff' : 'eye'" :size="18" />
             </button>
           </div>
         </div>
@@ -35,7 +35,7 @@
         </div>
         <div v-if="loginError" id="login-error" class="login-error">{{ loginError }}</div>
         <button type="submit" class="login-btn" :disabled="loginLoading">{{ loginLoading ? '⏳' : trans.login }}</button>
-        <button type="button" class="login-btn passkey-login-btn" :aria-busy="!!passkeyStatus" :disabled="loginLoading || !passkeyAvailable" @click="$emit('passkey-login')">{{ passkeyStatus === 'preparing' ? trans.passkeyPreparing : passkeyStatus ? trans.passkeyVerifying : trans.passkeyLogin }}</button>
+        <button type="button" class="login-btn passkey-login-btn" :aria-busy="!!passkeyStatus" :disabled="loginLoading || !passkeyAvailable" @click="$emit('passkey-login')"><AdminIcon name="key" :size="18" />{{ passkeyStatus === 'preparing' ? trans.passkeyPreparing : passkeyStatus ? trans.passkeyVerifying : trans.passkeyLogin }}</button>
         <p v-if="passkeyStatus === 'browser'" class="passkey-login-hint" role="status" aria-live="polite">{{ trans.passkeyBrowserPrompt }}</p>
       </form>
     </div>
@@ -44,6 +44,7 @@
 </template>
 
 <script setup>
+import AdminIcon from './AdminIcon.vue'
 import Footer from '../../../components/Footer.vue'
 
 defineProps({
@@ -67,6 +68,6 @@ defineEmits(['login', 'passkey-login', 'toggle-password', 'api-index-change'])
 </script>
 
 <style scoped>
-.passkey-login-btn { margin-top: 10px; background: transparent; color: inherit; border: 1px solid currentColor; }
+.passkey-login-btn { margin-top: 10px; }
 .passkey-login-hint { margin: 8px 0 0; font-size: 0.85em; opacity: 0.75; }
 </style>

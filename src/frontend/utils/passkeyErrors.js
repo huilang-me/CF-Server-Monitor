@@ -1,7 +1,6 @@
 // WebAuthn's NotAllowedError is intentionally ambiguous: it may mean a timeout,
 // user cancellation, or an authenticator that did not satisfy the request.
 export function passkeyErrorKey(error, stage) {
-  if (stage === 'options' && error?.message === 'invalidCredentials') return 'passkeyPasswordInvalid'
   if (stage === 'options') return 'passkeyOptionsFailed'
   if (stage === 'verify') return 'passkeyVerifyFailed'
   const code = error?.code || ''

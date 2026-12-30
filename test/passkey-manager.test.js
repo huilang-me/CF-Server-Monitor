@@ -11,7 +11,7 @@ import { passkeyErrorKey } from '../src/frontend/utils/passkeyErrors.js'
 const source = fs.readFileSync(new URL('../src/frontend/views/admin/components/PasskeyManager.vue', import.meta.url), 'utf8')
 const script = compileScript(parse(source).descriptor, { id: 'passkey-manager-test' }).content
 const createComponent = new Function('dependencies', `
-  const { ref, watch, onScopeDispose, startRegistration, WebAuthnAbortService, http, passkeyErrorKey } = dependencies
+  const { ref, watch, onScopeDispose, startRegistration, WebAuthnAbortService, http, passkeyErrorKey, window } = dependencies
   ${script.replace(/^import .* from ['"].*['"]\s*$/gm, '').replace('export default', 'return')}
 `)
 
@@ -31,6 +31,7 @@ function mount(t, handlers = {}) {
   })
   const component = createComponent({
     ref, watch, onScopeDispose, passkeyErrorKey,
+    window: { confirm: handlers.confirm },
     startRegistration: handlers.startRegistration || (async () => ({ id: 'key' })),
     WebAuthnAbortService: { cancelCeremony: () => { cancelled++ } },
     http: {
@@ -54,16 +55,27 @@ test('one registration flow passes the server options through for every authenti
     startRegistration: async value => { receivedOptions = value.optionsJSON; return { id: 'key' } }
   })
   state.name.value = 'backup'
-  state.password.value = 'password'
   await state.add()
   const begin = calls.find(call => call.data.action === 'passkey_register_options')
   const finish = calls.find(call => call.data.action === 'passkey_register_verify')
-  assert.deepEqual(begin.data, { action: 'passkey_register_options', password: 'password' })
+  assert.deepEqual(begin.data, { action: 'passkey_register_options' })
   assert.equal(receivedOptions, options.data.options)
   assert.equal(finish.data.name, 'backup')
   assert.equal(state.message.value, 'passkeyAdded')
-  assert.equal(state.password.value, '')
   assert.equal(state.busy.value, false)
+})
+
+test('removal sends only the credential ID after confirmation', async t => {
+  let confirmed = false
+  const { state, calls } = mount(t, { confirm: () => confirmed })
+  const key = { id: 'key-0' }
+  await state.remove(key)
+  assert.equal(calls.some(call => call.data.action === 'passkey_delete'), false)
+  confirmed = true
+  await state.remove(key)
+  const deletion = calls.find(call => call.data.action === 'passkey_delete')
+  assert.deepEqual(deletion.data, { action: 'passkey_delete', id: key.id })
+  assert.equal(state.message.value, 'passkeyDeleted')
 })
 
 test('switching sites while registration options load does not open a stale device prompt', async t => {
@@ -73,14 +85,12 @@ test('switching sites while registration options load does not open a stale devi
     request: () => response.promise,
     startRegistration: async () => { prompts++; return { id: 'key' } }
   })
-  state.password.value = 'password'
   const pending = state.add()
   props.apiIndex = 1
   response.resolve(options)
   await pending
   assert.equal(prompts, 0)
   assert.equal(calls.some(call => call.data.action === 'passkey_register_verify'), false)
-  assert.equal(state.password.value, '')
   assert.equal(state.busy.value, false)
 })
 
@@ -91,7 +101,6 @@ test('leaving settings cancels the device prompt and ignores a late credential',
     request: () => options,
     startRegistration: () => { started.resolve(); return credential.promise }
   })
-  context.state.password.value = 'password'
   const pending = context.state.add()
   await started.promise
   context.props.active = false
@@ -112,16 +121,13 @@ test('a completed request from an old site cannot clear the new form or overwrit
       return response.promise
     }
   })
-  state.password.value = 'password'
   const pending = state.add()
   await verifying.promise
   props.apiIndex = 1
   state.name.value = 'new site key'
-  state.password.value = 'new password'
   response.resolve({ data: { success: true } })
   await pending
   assert.equal(state.name.value, 'new site key')
-  assert.equal(state.password.value, 'new password')
   assert.equal(state.message.value, '')
 })
 
@@ -132,7 +138,6 @@ test('component disposal cancels its active WebAuthn prompt', async t => {
     request: () => options,
     startRegistration: () => { started.resolve(); return credential.promise }
   })
-  context.state.password.value = 'password'
   const pending = context.state.add()
   await started.promise
   context.scope.stop()

@@ -5,12 +5,12 @@
 
       <div class="settings-grid">
         <div class="form-group">
-          <button @click="$emit('open-db-modal', 'upgrade')" class="btn btn-primary btn-lg" :disabled="dbLoading">⬆️ {{ trans.upgradeDatabase }}</button>
+          <button @click="$emit('open-db-modal', 'upgrade')" class="btn btn-primary btn-lg" :disabled="dbLoading"><AdminIcon name="upload" /> {{ trans.upgradeDatabase }}</button>
           <p class="text-muted text-sm mt-2">{{ trans.upgradeDesc }}</p>
         </div>
 
         <div class="form-group">
-          <button @click="$emit('open-db-modal', 'clearHistory')" class="btn btn-red btn-lg" :disabled="dbLoading">🗑️ {{ trans.clearHistory }}</button>
+          <button @click="$emit('open-db-modal', 'clearHistory')" class="btn btn-red btn-lg" :disabled="dbLoading"><AdminIcon name="remove" /> {{ trans.clearHistory }}</button>
           <p class="text-muted text-sm mt-2">{{ trans.clearHistoryDesc }}</p>
         </div>
       </div>
@@ -22,7 +22,7 @@
       <div class="settings-grid">
         <div class="form-group">
           <button @click="handleExport" class="btn btn-primary btn-lg" :disabled="dbLoading || exporting">
-            {{ exporting ? trans.exporting : '📤 ' + trans.exportServers }}
+            <AdminIcon name="download" /> {{ exporting ? trans.exporting : trans.exportServers }}
           </button>
           <p v-if="exportNotice" class="text-sm mt-2" :style="{ color: exportNotice.success ? 'var(--accent-green)' : 'var(--accent-red)' }">
             {{ exportNotice.success ? '✅' : '❌' }} {{ exportNotice.text }}
@@ -38,7 +38,7 @@
             @change="handleFileSelect"
           />
           <button @click="$refs.fileInput.click()" class="btn btn-lg" :disabled="dbLoading || importing">
-            {{ importing ? trans.importing : '📥 ' + trans.importServers }}
+            <AdminIcon name="upload" /> {{ importing ? trans.importing : trans.importServers }}
           </button>
         </div>
       </div>
@@ -66,6 +66,7 @@
 </template>
 
 <script setup>
+import AdminIcon from './AdminIcon.vue'
 import { ref } from 'vue'
 import { adminApi } from '../../../utils/api'
 import { parseServerBackup } from '../../../utils/backup'
