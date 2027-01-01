@@ -172,7 +172,7 @@
       <div class="form-row">
         <div class="form-group flex-1">
           <label class="form-label">
-            {{ settings.custom_ct_name || trans.customCt }}
+            {{ resolvePingNodeLabel('custom_ct_name', settings.custom_ct_name, trans) }}
             <HelpTooltip :text="trans.pingNodeTip" />
           </label>
           <input type="text" name="edit_custom_ct" autocomplete="off" v-model.trim="editForm.custom_ct" :class="['form-input', { 'input-invalid': pingNodeErrors.custom_ct }]" :placeholder="settings.custom_ct || 'gd-ct-dualstack.ip.zstaticcdn.com'">
@@ -180,7 +180,7 @@
         </div>
         <div class="form-group flex-1">
           <label class="form-label">
-            {{ settings.custom_cu_name || trans.customCu }}
+            {{ resolvePingNodeLabel('custom_cu_name', settings.custom_cu_name, trans) }}
             <HelpTooltip :text="trans.pingNodeTip" />
           </label>
           <input type="text" name="edit_custom_cu" autocomplete="off" v-model.trim="editForm.custom_cu" :class="['form-input', { 'input-invalid': pingNodeErrors.custom_cu }]" :placeholder="settings.custom_cu || 'gd-cu-dualstack.ip.zstaticcdn.com'">
@@ -190,7 +190,7 @@
       <div class="form-row">
         <div class="form-group flex-1">
           <label class="form-label">
-            {{ settings.custom_cm_name || trans.customCm }}
+            {{ resolvePingNodeLabel('custom_cm_name', settings.custom_cm_name, trans) }}
             <HelpTooltip :text="trans.pingNodeTip" />
           </label>
           <input type="text" name="edit_custom_cm" autocomplete="off" v-model.trim="editForm.custom_cm" :class="['form-input', { 'input-invalid': pingNodeErrors.custom_cm }]" :placeholder="settings.custom_cm || 'gd-cm-dualstack.ip.zstaticcdn.com'">
@@ -198,7 +198,7 @@
         </div>
         <div class="form-group flex-1">
           <label class="form-label">
-            {{ settings.custom_bd_name || 'BGP' }}
+            {{ resolvePingNodeLabel('custom_bd_name', settings.custom_bd_name, trans) }}
             <HelpTooltip :text="trans.pingNodeTip" />
           </label>
           <input type="text" name="edit_custom_bd" autocomplete="off" v-model.trim="editForm.custom_bd" :class="['form-input', { 'input-invalid': pingNodeErrors.custom_bd }]" :placeholder="settings.custom_bd || 'ip.zstaticcdn.com'">
@@ -206,9 +206,9 @@
         </div>
       </div>
       <div class="form-row">
-        <div v-for="(field, index) in ['node_1', 'node_2']" :key="field" class="form-group flex-1">
+        <div v-for="field in ['node_1', 'node_2']" :key="field" class="form-group flex-1">
           <label class="form-label">
-            {{ settings[`${field}_name`] || `Node ${index + 1}` }}
+            {{ resolvePingNodeLabel(`${field}_name`, settings[`${field}_name`], trans) }}
             <HelpTooltip :text="trans.pingNodeTip" />
           </label>
           <input type="text" :name="`edit_${field}`" autocomplete="off" v-model.trim="editForm[field]" :class="['form-input', { 'input-invalid': pingNodeErrors[field] }]" :placeholder="settings[field] || 'host[:port] / [IPv6]:port'">
@@ -216,9 +216,9 @@
         </div>
       </div>
       <div class="form-row">
-        <div v-for="(field, index) in ['node_3', 'node_4']" :key="field" class="form-group flex-1">
+        <div v-for="field in ['node_3', 'node_4']" :key="field" class="form-group flex-1">
           <label class="form-label">
-            {{ settings[`${field}_name`] || `Node ${index + 3}` }}
+            {{ resolvePingNodeLabel(`${field}_name`, settings[`${field}_name`], trans) }}
             <HelpTooltip :text="trans.pingNodeTip" />
           </label>
           <input type="text" :name="`edit_${field}`" autocomplete="off" v-model.trim="editForm[field]" :class="['form-input', { 'input-invalid': pingNodeErrors[field] }]" :placeholder="settings[field] || 'host[:port] / [IPv6]:port'">
@@ -273,7 +273,7 @@
 <script setup>
 import { computed, watch } from 'vue'
 import HelpTooltip from '../../../components/HelpTooltip.vue'
-import { PING_NODE_FIELDS, validatePingNode } from '../../../utils/pingNode.js'
+import { PING_NODE_FIELDS, resolvePingNodeLabel, validatePingNode } from '../../../utils/pingNode.js'
 import { currentLang } from '../../../utils/i18n.js'
 import { BILLING_CYCLES, CURRENCY_OPTIONS, getLocalizedOptionField, normalizePrice, renewExpireDateIfNeeded } from '../../../utils/server.js'
 

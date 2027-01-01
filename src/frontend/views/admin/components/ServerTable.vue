@@ -23,7 +23,7 @@
           class="toolbar-select toolbar-custom-input"
           :placeholder="trans.default || 'Default'"
         >
-        <button v-if="newServerGroup" @click="newServerGroup = ''" class="toolbar-select-clear" aria-label="Clear">✕</button>
+        <button v-if="newServerGroup" @click="newServerGroup = ''" class="toolbar-select-clear" :aria-label="trans.clear">✕</button>
       </div>
       <button @click="$emit('add-server')" class="btn btn-primary">+ {{ trans.addServer }}</button>
       <button @click="$emit('auto-discovery-cmd')" class="btn">🤖 {{ trans.autoAdd }}</button>
@@ -111,7 +111,7 @@
               </div>
               <span v-else>-</span>
             </td>
-            <td>{{ server.server_group || trans.default }}</td>
+            <td>{{ server.server_group && server.server_group.toLowerCase() !== 'default' ? server.server_group : trans.default }}</td>
             <td>
               <div v-if="splitTags(server.tags).length" class="tag-list admin-tag-list">
                 <span v-for="(tag, index) in splitTags(server.tags)" :key="tag" :class="['badge', 'badge-tag', tagColorClass(index)]">{{ tag }}</span>
@@ -184,7 +184,7 @@ const props = defineProps({
   trans: { type: Object, required: true },
   servers: { type: Array, default: () => [] },
   selectedServers: { type: Array, default: () => [] },
-  groups: { type: Array, default: () => ['Default'] },
+  groups: { type: Array, default: () => [] },
   activeTab: { type: String, default: 'servers' },
   selectedApiIndex: { type: Number, default: 0 },
   latestAgentVersion: { type: String, default: '' },

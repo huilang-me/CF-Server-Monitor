@@ -1,3 +1,11 @@
+export {
+  LEGACY_PING_NODE_NAME_DEFAULTS,
+  PING_NODE_LABEL_KEYS,
+  PING_NODE_NAME_FIELDS,
+  normalizePingNodeName,
+  resolvePingNodeLabel
+} from '../../shared/pingNodeNames.js'
+
 const HOST_PATTERN = /^[a-zA-Z0-9._-]+$/
 const IPV4_PATTERN = /^(?:\d{1,3}\.){3}\d{1,3}$/
 const IPV4_LIKE_PATTERN = /^(?:\d+\.){3}\d+$/

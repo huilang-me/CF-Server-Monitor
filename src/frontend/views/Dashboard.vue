@@ -288,7 +288,7 @@
 
     <div v-if="!isLoading && sitesRemaining > 0" class="loading-more">
       <div class="loading-spinner-small"></div>
-      <span>Loading remaining sites... ({{ sitesRemaining }})</span>
+      <span>{{ trans.loadingRemainingSites.replace('{count}', sitesRemaining) }}</span>
     </div>
 
     <div v-if="hasCorsError" class="modal-overlay active">
@@ -409,14 +409,14 @@ const sysConfig = ref({
   show_expire: true,
   show_tf: true,
   show_three_net_details: true,
-  custom_ct_name: appConfig?.custom_ct_name || '电信',
-  custom_cu_name: appConfig?.custom_cu_name || '联通',
-  custom_cm_name: appConfig?.custom_cm_name || '移动',
-  custom_bd_name: appConfig?.custom_bd_name || 'BGP',
-  node_1_name: appConfig?.node_1_name || 'Node 1',
-  node_2_name: appConfig?.node_2_name || 'Node 2',
-  node_3_name: appConfig?.node_3_name || 'Node 3',
-  node_4_name: appConfig?.node_4_name || 'Node 4',
+  custom_ct_name: appConfig?.custom_ct_name || '',
+  custom_cu_name: appConfig?.custom_cu_name || '',
+  custom_cm_name: appConfig?.custom_cm_name || '',
+  custom_bd_name: appConfig?.custom_bd_name || '',
+  node_1_name: appConfig?.node_1_name || '',
+  node_2_name: appConfig?.node_2_name || '',
+  node_3_name: appConfig?.node_3_name || '',
+  node_4_name: appConfig?.node_4_name || '',
   frontend_ws_timeout_minutes: normalizeLiveSocketTimeoutMinutes(appConfig?.frontend_ws_timeout_minutes),
   display_mode: 'bar',
   site_title: DEFAULT_SITE_TITLE,
@@ -652,7 +652,8 @@ const groupedServers = computed(() => {
   const groups = {}
   const order = []
   filteredServers.value.forEach(server => {
-    const groupName = server.server_group || 'Default'
+    const rawGroup = String(server.server_group || '').trim()
+    const groupName = !rawGroup || rawGroup.toLowerCase() === 'default' ? trans.value.default : rawGroup
     if (!groups[groupName]) {
       groups[groupName] = []
       order.push(groupName)
