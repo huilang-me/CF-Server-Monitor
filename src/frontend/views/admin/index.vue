@@ -638,7 +638,7 @@ import {
   buildUninstallCommand
 } from '../../utils/install-command.js'
 import { normalizeLanguagePreference, normalizeNotificationLanguagePreference, t, useTranslation } from '../../utils/i18n'
-import { PING_NODE_FIELDS, validatePingNode } from '../../utils/pingNode.js'
+import { PING_NODE_FIELDS, normalizePingNodeName, resolvePingNodeLabel, validatePingNode } from '../../utils/pingNode.js'
 import { normalizeDisplayMode, resolveDisplayMode } from '../../utils/displayMode.js'
 import { applyMikusThemeOptions } from '../../utils/themeOptions.js'
 import { FRONTEND_WS_TIMEOUT_MINUTES_MAX, HISTORY, STORAGE } from '../../utils/constants.js'
@@ -973,7 +973,7 @@ const activeTab = ref('servers')
 const servers = ref([])
 const selectedServers = ref([])
 const stats = ref({ total: '-', online: 0, offline: 0, avg_cpu: 0 })
-const groups = ref(['Default'])
+const groups = ref([])
 const latestAgentVersion = ref('')
 const newServerName = ref('')
 const newServerGroup = ref('')
@@ -1030,10 +1030,14 @@ const settings = ref({
   custom_cu: '',
   custom_cm: '',
   custom_bd: '',
-  custom_ct_name: '电信',
-  custom_cu_name: '联通',
-  custom_cm_name: '移动',
-  custom_bd_name: 'BGP',
+  custom_ct_name: '',
+  custom_cu_name: '',
+  custom_cm_name: '',
+  custom_bd_name: '',
+  node_1_name: '',
+  node_2_name: '',
+  node_3_name: '',
+  node_4_name: '',
   theme_url: '',
   csp_static: '',
   csp_api: '',
@@ -1263,13 +1267,10 @@ watch(isWssReportEnabled, (enabled) => {
   }
 })
 
-const getPingNodeLabel = (field) => ({
-  custom_ct: settings.value.custom_ct_name || trans.value.customCt,
-  custom_cu: settings.value.custom_cu_name || trans.value.customCu,
-  custom_cm: settings.value.custom_cm_name || trans.value.customCm,
-  custom_bd: settings.value.custom_bd_name || 'BGP'
-  ,node_1: settings.value.node_1_name || 'Node 1', node_2: settings.value.node_2_name || 'Node 2', node_3: settings.value.node_3_name || 'Node 3', node_4: settings.value.node_4_name || 'Node 4'
-})[field] || field
+const getPingNodeLabel = (field) => {
+  const nameField = `${field}_name`
+  return resolvePingNodeLabel(nameField, settings.value[nameField], trans.value) || field
+}
 
 const getPingNodeValidation = (source) => {
   const values = {}
@@ -1580,11 +1581,14 @@ const loadSettings = async () => {
         custom_cm: settingsData.custom_cm || '',
         custom_bd: settingsData.custom_bd || '',
         node_1: settingsData.node_1 || '', node_2: settingsData.node_2 || '', node_3: settingsData.node_3 || '', node_4: settingsData.node_4 || '',
-        custom_ct_name: settingsData.custom_ct_name || '电信',
-        custom_cu_name: settingsData.custom_cu_name || '联通',
-        custom_cm_name: settingsData.custom_cm_name || '移动',
-        custom_bd_name: settingsData.custom_bd_name || 'BGP',
-        node_1_name: settingsData.node_1_name || 'Node 1', node_2_name: settingsData.node_2_name || 'Node 2', node_3_name: settingsData.node_3_name || 'Node 3', node_4_name: settingsData.node_4_name || 'Node 4',
+        custom_ct_name: normalizePingNodeName('custom_ct_name', settingsData.custom_ct_name),
+        custom_cu_name: normalizePingNodeName('custom_cu_name', settingsData.custom_cu_name),
+        custom_cm_name: normalizePingNodeName('custom_cm_name', settingsData.custom_cm_name),
+        custom_bd_name: normalizePingNodeName('custom_bd_name', settingsData.custom_bd_name),
+        node_1_name: normalizePingNodeName('node_1_name', settingsData.node_1_name),
+        node_2_name: normalizePingNodeName('node_2_name', settingsData.node_2_name),
+        node_3_name: normalizePingNodeName('node_3_name', settingsData.node_3_name),
+        node_4_name: normalizePingNodeName('node_4_name', settingsData.node_4_name),
         theme_url: settingsData.theme_url || '',
         csp_static: settingsData.csp_static || '',
         csp_api: settingsData.csp_api || '',
@@ -1838,7 +1842,10 @@ const loadServers = async (options = {}) => {
         router.replace({ path: '/admin', query })
       }
 
-      const serverGroups = [...new Set(servers.value.map(s => s.server_group || trans.value.default))]
+      const serverGroups = [...new Set(servers.value.map(s => {
+        const group = String(s.server_group || '').trim()
+        return group && group.toLowerCase() !== 'default' ? group : ''
+      }).filter(Boolean))]
       groups.value = serverGroups
     }
     return result

@@ -6,6 +6,7 @@ import path from 'node:path'
 
 import { DEFAULT_LANGUAGE, LANGUAGES, LANGUAGE_CODES } from '../src/frontend/locales/index.js'
 import { normalizeDefaultLanguage } from '../src/utils/settings.js'
+import { normalizePingNodeName, resolvePingNodeLabel } from '../src/shared/pingNodeNames.js'
 
 const localesDir = fileURLToPath(new URL('../src/frontend/locales/', import.meta.url))
 
@@ -77,4 +78,33 @@ test('backend accepts every registered language', () => {
   assert.equal(normalizeDefaultLanguage(' auto '), 'auto')
   assert.equal(normalizeDefaultLanguage('zh-tw'), 'zh-TW')
   assert.equal(normalizeDefaultLanguage('ko'), 'auto')
+})
+
+test('ping node default names follow the active locale', () => {
+  const expected = {
+    zh: ['电信', '联通', '移动', '节点 1'],
+    'zh-TW': ['電信', '聯通', '移動', '節點 1'],
+    en: ['Telecom', 'Union Telecom', 'Mobile Telecom', 'Node 1'],
+    ja: ['電信', '聯通', '移動', 'ノード 1'],
+    id: ['Telecom', 'Union Telecom', 'Mobile Telecom', 'Node 1'],
+    fr: ['Télécom', 'Unicom', 'Mobile', 'Nœud 1'],
+    es: ['Telecom', 'Unicom', 'Mobile', 'Nodo 1']
+  }
+
+  for (const code of LANGUAGE_CODES) {
+    const trans = locales[code]
+    assert.deepEqual([
+      resolvePingNodeLabel('custom_ct_name', '电信', trans),
+      resolvePingNodeLabel('custom_cu_name', '联通', trans),
+      resolvePingNodeLabel('custom_cm_name', '移动', trans),
+      resolvePingNodeLabel('node_1_name', 'Node 1', trans)
+    ], expected[code], `locale "${code}" did not localize ping node defaults`)
+  }
+
+  assert.equal(resolvePingNodeLabel('custom_ct_name', 'My CT', locales.en), 'My CT')
+  assert.equal(resolvePingNodeLabel('custom_bd_name', '', locales.en), 'BGP')
+  assert.equal(resolvePingNodeLabel('node_4_name', 'My Node', locales.zh), 'My Node')
+  assert.equal(normalizePingNodeName('custom_cu_name', '联通'), '')
+  assert.equal(normalizePingNodeName('node_2_name', 'Node 2'), '')
+  assert.equal(normalizePingNodeName('node_2_name', 'My Node'), 'My Node')
 })

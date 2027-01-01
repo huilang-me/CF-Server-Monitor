@@ -12,6 +12,7 @@ import { LAST_AGENT_VERSION, LAST_WORKERS_VERSION, VERSION, normalizeLiveSocketT
 import { resolveDisplayMode } from './utils/displayMode'
 import { applyCustomColors, getMikusAssetUrl, isMikusThemeEnabled, normalizeThemeOptions, setMikusThemeClass } from './utils/themeOptions'
 import { applyDefaultTheme } from './composables/useTheme'
+import { normalizePingNodeName } from './utils/pingNode.js'
 import {
   clearTurnstileToken,
   fetchAllTurnstileConfigs,
@@ -146,14 +147,14 @@ async function fetchConfig() {
       turnstile_enabled: turnstileEnabled,
       turnstile_login_enabled: turnstileLoginEnabled,
       turnstile_site_key: turnstileSiteKey,
-      custom_ct_name: data.custom_ct_name || '电信',
-      custom_cu_name: data.custom_cu_name || '联通',
-      custom_cm_name: data.custom_cm_name || '移动',
-      custom_bd_name: data.custom_bd_name || 'BGP',
-      node_1_name: data.node_1_name || 'Node 1',
-      node_2_name: data.node_2_name || 'Node 2',
-      node_3_name: data.node_3_name || 'Node 3',
-      node_4_name: data.node_4_name || 'Node 4',
+      custom_ct_name: normalizePingNodeName('custom_ct_name', data.custom_ct_name),
+      custom_cu_name: normalizePingNodeName('custom_cu_name', data.custom_cu_name),
+      custom_cm_name: normalizePingNodeName('custom_cm_name', data.custom_cm_name),
+      custom_bd_name: normalizePingNodeName('custom_bd_name', data.custom_bd_name),
+      node_1_name: normalizePingNodeName('node_1_name', data.node_1_name),
+      node_2_name: normalizePingNodeName('node_2_name', data.node_2_name),
+      node_3_name: normalizePingNodeName('node_3_name', data.node_3_name),
+      node_4_name: normalizePingNodeName('node_4_name', data.node_4_name),
       version,
       last_workers_version: lastWorkersVersion,
       last_agent_version: lastAgentVersion,
@@ -174,8 +175,8 @@ async function fetchConfig() {
     turnstile_enabled: false,
     turnstile_login_enabled: false,
     turnstile_site_key: '',
-    custom_ct_name: '电信', custom_cu_name: '联通', custom_cm_name: '移动', custom_bd_name: 'BGP',
-    node_1_name: 'Node 1', node_2_name: 'Node 2', node_3_name: 'Node 3', node_4_name: 'Node 4',
+    custom_ct_name: '', custom_cu_name: '', custom_cm_name: '', custom_bd_name: '',
+    node_1_name: '', node_2_name: '', node_3_name: '', node_4_name: '',
     display_mode: 'bar',
     preferred_theme: 'auto',
     default_language: 'auto',

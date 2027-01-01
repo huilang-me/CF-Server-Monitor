@@ -31,7 +31,7 @@ test('server card distinguishes no samples from a failed probe', async () => {
   try {
     const { useServerCardData } = await vite.ssrLoadModule('/src/frontend/composables/useServerCardData.js')
     const { setLanguage } = await vite.ssrLoadModule('/src/frontend/utils/i18n.js')
-    const makeCard = server => useServerCardData({
+    const makeCard = (server, sysConfig = {}) => useServerCardData({
       server: {
         id: 'server-1',
         name: 'Test server',
@@ -41,7 +41,8 @@ test('server card distinguishes no samples from a failed probe', async () => {
       },
       sysConfig: {
         show_three_net_details: true,
-        latency_window: { points: 3, hours: 1 }
+        latency_window: { points: 3, hours: 1 },
+        ...sysConfig
       }
     })
 
@@ -76,6 +77,47 @@ test('server card distinguishes no samples from a failed probe', async () => {
       assert.equal(noSample.formatPingValue(null, null), text)
       assert.equal(noSample.formatLossValue(null), text)
     }
+    await setLanguage('en')
+
+    const legacyNames = {
+      custom_ct_name: '电信',
+      custom_cu_name: '联通',
+      custom_cm_name: '移动',
+      custom_bd_name: 'BGP',
+      node_1_name: 'Node 1',
+      theme_options: { three_net_panel_count: 5 }
+    }
+    const legacyCard = makeCard({
+      ping_ct: 42,
+      loss_ct: 0,
+      ping_cu: 30,
+      loss_cu: 0,
+      ping_cm: 20,
+      loss_cm: 0,
+      ping_bd: 10,
+      loss_bd: 0,
+      ping_node_1: 15,
+      loss_node_1: 0
+    }, legacyNames)
+
+    assert.deepEqual(legacyCard.threeNetDetails.value.map(row => row.label), [
+      'Telecom', 'Union Telecom', 'Mobile Telecom', 'BGP', 'Node 1'
+    ])
+    assert.equal(await setLanguage('zh'), true)
+    assert.deepEqual(legacyCard.threeNetDetails.value.map(row => row.label), [
+      '电信', '联通', '移动', 'BGP', '节点 1'
+    ])
+    assert.deepEqual(legacyCard.pingList.value.map(row => row.label), [
+      '电信', '联通', '移动', 'BGP', '节点 1', '节点 2', '节点 3', '节点 4'
+    ])
+
+    const customCard = makeCard({
+      ping_ct: 42,
+      loss_ct: 0
+    }, {
+      custom_ct_name: 'My CT'
+    })
+    assert.equal(customCard.threeNetDetails.value[0].label, 'My CT')
     await setLanguage('en')
   } finally {
     await vite.close()

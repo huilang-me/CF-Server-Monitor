@@ -1,6 +1,6 @@
 <template>
   <div class="container">
-    <TerminalHeader :title="server.name || 'Loading...'" />
+    <TerminalHeader :title="server.name || trans.loading" />
     
     <div v-if="loading" class="loading-state">
       <div class="loading-spinner"></div>
@@ -39,7 +39,7 @@
             <span class="flag-fallback">🏳️</span>
             <OsIcon :os="server.os" />
           </span>
-          <span>{{ server.name || 'Loading...' }}</span>
+          <span>{{ server.name || trans.loading }}</span>
           <span style="color: var(--text-muted);">:~#</span>
         </div>
         <span class="status-badge" :class="{ online: isOnline, offline: !isOnline }">
@@ -97,7 +97,7 @@
           <span class="sysinfo-value sysinfo-small">
             {{ formatBytes(trafficUsageBytes) }}
             /
-            {{ server.traffic_limit ? formatBytes(server.traffic_limit * 1024 * 1024 * 1024) : 'Unlimited' }}
+            {{ server.traffic_limit ? formatBytes(server.traffic_limit * 1024 * 1024 * 1024) : trans.unlimited }}
           </span>
         </div>
         <div class="sysinfo-item">
@@ -335,7 +335,7 @@
           <div class="chart-header-actions">
             <div class="ping-indicator">
               <span v-for="item in visiblePingStats" :key="item.field" :class="item.className">
-                {{ item.label }} <b>{{ item.value !== null ? item.value + 'ms' : 'Timeout' }}</b>
+                {{ item.label }} <b>{{ item.value !== null ? item.value + 'ms' : trans.timeout }}</b>
               </span>
             </div>
             <ChartExpandButton :expanded="isChartExpanded('ping')" @toggle="toggleChartExpanded('ping')" />
@@ -413,6 +413,7 @@ import { CHART, HISTORY } from '../utils/constants'
 import { formatDateTime, normalizeTimestamp as normalizeMetricTimestamp } from '../utils/time.js'
 import useTheme from '../composables/useTheme'
 import { isDisabledProbeMetric } from '../utils/server.js'
+import { resolvePingNodeLabel } from '../utils/pingNode.js'
 import { resolvePlaybackCursor } from '../utils/playback.js'
 import { applyMikusThemeOptions } from '../utils/themeOptions.js'
 
@@ -501,7 +502,10 @@ const PING_FIELD_DEFS = [
   { field: 'ping_node_3', lossField: 'loss_node_3', className: 'ping-node-3', datasetIndex: 6 },
   { field: 'ping_node_4', lossField: 'loss_node_4', className: 'ping-node-4', datasetIndex: 7 }
 ]
-const pingLabel = (key) => String(appConfig?.[key.startsWith('node_') ? `${key}_name` : `custom_${key}_name`] || (key === 'bd' ? 'BGP' : trans.value[`custom${key.toUpperCase().charAt(0)}${key.slice(1)}`]) || key.toUpperCase())
+const pingLabel = (key) => {
+  const field = key.startsWith('node_') ? `${key}_name` : `custom_${key}_name`
+  return resolvePingNodeLabel(field, appConfig?.[field], trans.value) || key.toUpperCase()
+}
 
 const DISK_IO_FIELDS = ['read_bps', 'write_bps', 'read_iops', 'write_iops', 'await_ms', 'util']
 const EMPTY_DISK_IO = Object.freeze(Object.fromEntries(DISK_IO_FIELDS.map(field => [field, 0])))
